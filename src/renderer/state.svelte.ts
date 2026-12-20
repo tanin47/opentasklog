@@ -131,6 +131,7 @@ class AppState {
   away = $state<AwayPrompt | null>(null)
   integrations = $state<IntegrationSettings | null>(null)
   settingsOpen = $state(false)
+  aboutOpen = $state(false)
   settingsTab = $state<'general' | 'backup' | 'invoicing' | 'appearance'>(window.opentasklog.platform === 'darwin' ? 'general' : 'backup')
   setupRequired = $state<InvoiceProvider | null>(null)
   explainNotifications = $state<NotificationPermission | null>(null)

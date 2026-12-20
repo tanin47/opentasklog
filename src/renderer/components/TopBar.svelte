@@ -1,7 +1,9 @@
 <script lang="ts">
   import { app, DATE_VIEWS, viewKey, type View } from '../state.svelte'
+  import AppMenu from './AppMenu.svelte'
+  import WindowControls from './WindowControls.svelte'
 
-  let { sidebarCollapsed, onexpand }: { sidebarCollapsed: boolean; onexpand: () => void } = $props()
+  let { sidebarCollapsed, onexpand, windowControls }: { sidebarCollapsed: boolean; onexpand: () => void; windowControls: boolean } = $props()
 
   const mac = window.opentasklog.platform === 'darwin'
 
@@ -63,6 +65,7 @@
   style="-webkit-app-region: drag"
 >
   <div class="flex items-center px-1 shrink-0 border-r border-base-content/10" style="-webkit-app-region: no-drag">
+    {#if sidebarCollapsed && !mac}<AppMenu />{/if}
     {#if sidebarCollapsed}
       <button class="btn btn-ghost btn-sm btn-square rounded-none opacity-60 hover:opacity-100" title="Show sidebar" data-testid="expand-sidebar" onclick={onexpand}>
         <i class="ph ph-sidebar-simple text-lg"></i>
@@ -128,6 +131,10 @@
       </div>
     {/each}
   </div>
+  {#if windowControls && !mac}
+    <div class="flex-1 min-w-4"></div>
+    <WindowControls />
+  {/if}
 </header>
 
 {#if menu}
