@@ -15,7 +15,7 @@ export function isNewerVersion(candidate: string, current: string): boolean {
   return false
 }
 
-function startLinuxUpdateCheck() {
+function startManualUpdateCheck(platformName: string) {
   let notified = app.getVersion()
   const check = async () => {
     try {
@@ -30,7 +30,7 @@ function startLinuxUpdateCheck() {
         defaultId: 0,
         cancelId: 1,
         message: `OpenTasklog ${notified} is available`,
-        detail: `You have version ${app.getVersion()}. OpenTasklog doesn't update itself on Linux, so download the new version and install it to update.`,
+        detail: `You have version ${app.getVersion()}. OpenTasklog doesn't update itself on ${platformName}, so download the new version and install it to update.`,
       })
       if (button === 0) void shell.openExternal(`${RELEASES_URL}/tag/${encodeURIComponent(tag)}`)
     } catch (e) {
@@ -67,7 +67,9 @@ export function handleSquirrelEvent(): boolean {
 
 export function startAutoUpdater() {
   if (!app.isPackaged || process.mas) return
-  if (process.platform === 'linux') return startLinuxUpdateCheck()
+  if (process.platform === 'linux') return startManualUpdateCheck('Linux')
+  // update.electronjs.org serves one RELEASES file per release, which belongs to the x64 build.
+  if (process.platform === 'win32' && process.arch === 'arm64') return startManualUpdateCheck('Windows on Arm')
   if (process.platform !== 'darwin' && process.platform !== 'win32') return
 
   try {
