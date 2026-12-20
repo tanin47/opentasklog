@@ -16,7 +16,7 @@ import { badgesAllowed } from '../shared/format'
 import type { DockTimerStatus } from '../shared/types'
 import { createMonitor, type Handlers, type MonitorHost, type NotificationHandlers } from './monitor'
 import { startSentry } from './sentry'
-import { handleSquirrelEvent, startAutoUpdater } from './updater'
+import { checkForUpdatesNow, handleSquirrelEvent, startAutoUpdater } from './updater'
 
 declare const MAIN_WINDOW_WEBPACK_ENTRY: string
 declare const MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY: string
@@ -31,7 +31,7 @@ const createWindow = () => {
     minHeight: 480,
     show: false,
     backgroundColor: '#121c22',
-    ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' as const }),
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : { frame: false }),
     webPreferences: {
       preload: MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY,
     },
@@ -41,6 +41,8 @@ const createWindow = () => {
     if (url.startsWith('https://')) void shell.openExternal(url)
     return { action: 'deny' }
   })
+  win.on('maximize', () => win.webContents.send('maximized', true))
+  win.on('unmaximize', () => win.webContents.send('maximized', false))
   win.once('ready-to-show', () => win.show())
   win.loadURL(MAIN_WINDOW_WEBPACK_ENTRY)
   return win
@@ -309,6 +311,31 @@ app.whenReady().then(async () => {
     return result
   })
 
+  const testTitleBar = { updateChecks: 0 }
+  ipcMain.handle('title-bar', (event, action: string) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    switch (action) {
+      case 'minimize':
+        return win?.minimize()
+      case 'toggle-maximize':
+        return win?.isMaximized() ? win.unmaximize() : win?.maximize()
+      case 'close':
+        return win?.close()
+      case 'is-maximized':
+        return win?.isMaximized() ?? false
+      case 'version':
+        return app.getVersion()
+      case 'check-for-updates':
+        if (testing) {
+          testTitleBar.updateChecks++
+          return
+        }
+        return checkForUpdatesNow()
+      default:
+        throw new Error(`Unknown title bar action: ${action}`)
+    }
+  })
+
   if (testing) {
     Object.assign(globalThis, {
       opentasklogTest: {
@@ -323,7 +350,9 @@ app.whenReady().then(async () => {
         attachments: testAttachments,
         mercury: fakeMercury,
         events: trackedEvents,
+        titleBar: testTitleBar,
         reset: () => {
+          testTitleBar.updateChecks = 0
           testSettings.clear()
           testBackup.folder = ''
           testBackup.file = ''

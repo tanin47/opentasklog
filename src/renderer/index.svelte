@@ -18,6 +18,7 @@
   import SetupRequiredDialog from './components/SetupRequiredDialog.svelte'
   import NotificationsDialog from './components/NotificationsDialog.svelte'
   import SendToMercuryDialog from './components/SendToMercuryDialog.svelte'
+  import AboutDialog from './components/AboutDialog.svelte'
   import Resizer from './components/Resizer.svelte'
   import { loadFlag, loadWidth, saveFlag } from './panels'
 
@@ -81,7 +82,7 @@
       <Resizer bind:width={sidebarWidth} min={SIDEBAR.min} max={sidebarMax} edge="right" defaultWidth={SIDEBAR.default} storageKey={SIDEBAR.key} testid="resize-sidebar" />
     {/if}
     <div class="flex-1 min-w-0 flex flex-col">
-      <TopBar {sidebarCollapsed} onexpand={() => setSidebarCollapsed(false)} />
+      <TopBar {sidebarCollapsed} onexpand={() => setSidebarCollapsed(false)} windowControls={!app.selectedTask} />
       <main class="flex-1 min-h-0 overflow-y-auto">
         {#if app.view?.kind === 'invoices'}
           <InvoiceList />
@@ -112,6 +113,7 @@
   <SetupRequiredDialog />
   <NotificationsDialog />
   <SendToMercuryDialog />
+  <AboutDialog />
   {#if app.error}
     <div class="toast toast-end">
       <div class="alert bg-base-300 border-error/40 text-sm" data-testid="error">

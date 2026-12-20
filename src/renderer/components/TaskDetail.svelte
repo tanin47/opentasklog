@@ -9,8 +9,11 @@
   import TaskSchedule from './TaskSchedule.svelte'
   import TaskAttachments from './TaskAttachments.svelte'
   import TaskChecklist from './TaskChecklist.svelte'
+  import WindowControls from './WindowControls.svelte'
 
   let { task, width }: { task: Task; width: number } = $props()
+
+  const mac = window.opentasklog.platform === 'darwin'
 
   let title = $state(untrack(() => task.title))
   let notes = $state(untrack(() => task.notes))
@@ -86,7 +89,7 @@
   ondragleave={() => (dragDepth = Math.max(0, dragDepth - 1))}
   {ondrop}
 >
-  <header class="h-9 shrink-0 flex items-center gap-2 pl-4 pr-1 bg-base-300 border-b border-base-content/10 text-xs" style="-webkit-app-region: drag">
+  <header class={['h-9 shrink-0 flex items-center gap-2 pl-4 bg-base-300 border-b border-base-content/10 text-xs', mac && 'pr-1']} style="-webkit-app-region: drag">
     <label class="flex items-center gap-2 opacity-60 cursor-pointer" style="-webkit-app-region: no-drag" data-testid="detail-status">
       <input
         type="checkbox"
@@ -100,6 +103,7 @@
     <button class="btn btn-ghost btn-xs btn-square ml-auto opacity-60 hover:opacity-100" title="Close" data-testid="detail-close" style="-webkit-app-region: no-drag" onclick={() => app.select(null)}>
       <i class="ph ph-x text-base"></i>
     </button>
+    {#if !mac}<WindowControls />{/if}
   </header>
 
   <div class="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-3" data-testid="detail-body">
