@@ -209,6 +209,23 @@ describe('Timer', () => {
         await expect(byTestId('entry-range')).not.toHaveText(expect.stringContaining('now'))
     })
 
+    it('switches an open task view to the task whose timer is started', async () => {
+        await addTask('Running task')
+        await addTask('Other task')
+
+        await taskRow('Running task').$('[data-testid="task-start"]').click()
+        await expect(byTestId('running-task')).toHaveText('Running task')
+        await expect(byTestId('task-detail')).not.toBeExisting()
+        await byTestId('stop-running').click()
+        await expect(byTestId('no-timer')).toBeDisplayed()
+
+        await openTask('Other task')
+        await expect(byTestId('detail-title')).toHaveValue('Other task')
+        await taskRow('Running task').$('[data-testid="task-start"]').click()
+        await expect(byTestId('running-task')).toHaveText('Running task')
+        await expect(byTestId('detail-title')).toHaveValue('Running task')
+    })
+
     it('times a task without a project', async () => {
         await addTask('Admin work')
         await openTask('Admin work')
