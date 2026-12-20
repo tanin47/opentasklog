@@ -141,7 +141,7 @@
         <i class="ph ph-stop text-base"></i>
       </button>
     {:else}
-      <button class="btn btn-ghost btn-xs btn-square opacity-60 group-hover:opacity-100" title="Start timer" data-testid="task-start" onclick={(e) => { e.stopPropagation(); app.startTimer(task.id) }}>
+      <button class="btn btn-ghost btn-xs btn-square opacity-60 group-hover:opacity-100" title="Start timer" data-testid="task-start" onclick={(e) => { e.stopPropagation(); if (app.selectedTaskId) app.select(task); app.startTimer(task.id) }}>
         <i class="ph ph-play text-base"></i>
       </button>
     {/if}
