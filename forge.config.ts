@@ -156,12 +156,13 @@ const config: ForgeConfig = {
     },
   },
   makers: [
-    new MakerSquirrel({
+    // update.electronjs.org treats a Setup.exe without "arm" in its name as the x64 installer.
+    new MakerSquirrel((arch) => ({
       setupIcon: 'assets/icon.ico',
       iconUrl: 'https://raw.githubusercontent.com/tanin47/opentasklog/main/assets/icon.ico',
-      setupExe: `OpenTasklog-${version}-Setup.exe`,
+      setupExe: arch === 'arm64' ? `OpenTasklog-${version}-arm64-Setup.exe` : `OpenTasklog-${version}-Setup.exe`,
       ...(sign && { windowsSign }),
-    }),
+    })),
     new MakerZIP({}, ['darwin']),
     // A per-arch volume name keeps the arm64 and x64 builds from racing over /Volumes/OpenTasklog.
     new MakerDMG((arch) => ({ format: 'ULFO', icon: 'assets/icon.icns', title: `OpenTasklog-${arch}` })),

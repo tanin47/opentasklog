@@ -91,8 +91,12 @@ jobs:
 
   windows:
     needs: validate
+    name: windows ${{ matrix.arch }}
     runs-on: windows-2025
     timeout-minutes: 90
+    strategy:
+      matrix:
+        arch: [x64, arm64]
     steps:
       - name: Keep line endings as committed
         run: git config --global core.autocrlf false
@@ -123,11 +127,11 @@ jobs:
           SSL_COM_PASSWORD: ${{ secrets.SSL_COM_PASSWORD }}
           SSL_COM_TOTP_SECRET: ${{ secrets.SSL_COM_TOTP_SECRET }}
           DEBUG: electron-windows-installer:*
-        run: npx electron-forge make --platform=win32 --arch=x64 --targets squirrel
+        run: npx electron-forge make --platform=win32 --arch=${{ matrix.arch }} --targets squirrel
 
       - name: Verify the signature
         run: |
-          $installer = Get-Item out/make/squirrel.windows/x64/*-Setup.exe
+          $installer = Get-Item out/make/squirrel.windows/${{ matrix.arch }}/*-Setup.exe
           if (-not $installer) {
             Get-ChildItem -Recurse out/make | Select-Object -ExpandProperty FullName
             Get-ChildItem -Recurse -Filter electron-windows-sign.log node_modules/electron-winstaller | Get-Content
@@ -142,7 +146,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         shell: bash
-        run: gh release upload "$TAG" out/make/squirrel.windows/x64/*-Setup.exe out/make/squirrel.windows/x64/*-full.nupkg out/make/squirrel.windows/x64/RELEASES --clobber
+        run: |
+          dir=out/make/squirrel.windows/${{ matrix.arch }}
+          # update.electronjs.org reads one RELEASES file per release, so only the x64 build ships an update feed.
+          if [ "${{ matrix.arch }}" = x64 ]; then
+            gh release upload "$TAG" $dir/*-Setup.exe $dir/*-full.nupkg $dir/RELEASES --clobber
+          else
+            gh release upload "$TAG" $dir/*-Setup.exe --clobber
+          fi
 
   linux:
     needs: validate

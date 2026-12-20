@@ -43,14 +43,18 @@ More integrations, such as FreshBooks, QuickBooks Online, Xero, Zoho Invoice and
 Download the installer for your system from the [latest GitHub release](https://github.com/tanin47/opentasklog/releases/latest):
 
 - **Mac**: the `.dmg` for your Mac, `arm64` for Apple silicon or `x64` for Intel. Open it and drag OpenTasklog into Applications.
-- **Windows**: `OpenTasklog-<version>-Setup.exe`.
+- **Windows**: `OpenTasklog-<version>-Setup.exe` for x64, or `OpenTasklog-<version>-arm64-Setup.exe` for Arm.
 - **Linux**: the `.deb` for Debian and Ubuntu, or the `.rpm` for Fedora and RHEL, for `x64` or `arm64`.
 
-On Mac and Windows, OpenTasklog updates itself when a new release comes out. On Linux, it doesn't update itself: it tells you when a new release is out, and you download and install the new `.deb` or `.rpm` yourself.
+On Mac and Windows x64, OpenTasklog updates itself when a new release comes out. On Windows on Arm and Linux, it doesn't update itself: it tells you when a new release is out, and you download and install the new installer, `.deb` or `.rpm` yourself.
 
 ## Development
 
 See [DEVELOP.md](DEVELOP.md) for how to run the app locally and run the tests.
+
+## Privacy
+
+Your data stays on your computer. OpenTasklog sends anonymous usage analytics and masked error reports, which never include the content you write. See the [privacy policy](PRIVACY_POLICY.md).
 
 ## License
 
