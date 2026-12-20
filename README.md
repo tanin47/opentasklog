@@ -10,7 +10,7 @@ OpenTasklog is a free, open-source desktop app for consultants and freelancers t
 
 Plan your work as tasks, track time on them, and turn the tracked hours into invoices, all in one place. No more copying hours from a to-do app and a timer into a spreadsheet.
 
-[Video]
+https://github.com/user-attachments/assets/9f55f83d-9e5f-462c-bdae-a5162a00a41b
 
 Your data lives in a local SQLite database on your machine. There's no account to sign up for and no server in between.
 
