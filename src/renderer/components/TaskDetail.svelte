@@ -184,7 +184,7 @@
     {/key}
 
     <textarea
-      class="textarea textarea-sm text-[13px] w-full min-h-20"
+      class="textarea textarea-sm text-[13px] w-full min-h-20 shrink-0 resize-y"
       placeholder="Notes"
       bind:value={notes}
       data-testid="detail-notes"
