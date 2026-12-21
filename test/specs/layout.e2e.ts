@@ -57,6 +57,22 @@ describe('Layout', () => {
         await expect(byTestId('entry-range')).toHaveText(expect.stringMatching(/^9:05\sAM – 11:30\sAM$/))
     })
 
+    it('keeps the task status on one line in a narrow task panel', async () => {
+        await addTask('Narrow status task')
+        await openTask('Narrow status task')
+        await byTestId('detail-done').click()
+        await expect(byTestId('detail-status')).toHaveText('Completed')
+
+        await drag('resize-detail', 150)
+        expect(await widthOf('[data-testid="task-detail"]')).toBe(260)
+
+        const lineHeight = await browser.execute(() => {
+            const label = document.querySelector('[data-testid="detail-status"] span')!
+            return parseFloat(getComputedStyle(label).lineHeight)
+        })
+        expect((await byTestId('detail-status').$('span').getSize()).height).toBeLessThanOrEqual(lineHeight)
+    })
+
     it('puts the task panel header in the title bar and keeps it there while scrolling', async () => {
         await addTask('Header task')
         await openTask('Header task')

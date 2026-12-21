@@ -90,15 +90,15 @@
   {ondrop}
 >
   <header class={['h-9 shrink-0 flex items-center gap-2 pl-4 bg-base-300 border-b border-base-content/10 text-xs', mac && 'pr-1']} style="-webkit-app-region: drag">
-    <label class="flex items-center gap-2 opacity-60 cursor-pointer" style="-webkit-app-region: no-drag" data-testid="detail-status">
+    <label class="flex items-center gap-2 min-w-0 opacity-60 cursor-pointer" style="-webkit-app-region: no-drag" data-testid="detail-status">
       <input
         type="checkbox"
-        class="checkbox checkbox-xs"
+        class="checkbox checkbox-xs shrink-0"
         checked={!!task.doneAt}
         data-testid="detail-done"
         onchange={(e) => app.updateTask(task.id, { done: e.currentTarget.checked })}
       />
-      {task.doneAt ? 'Completed' : 'Open task'}
+      <span class="truncate">{task.doneAt ? 'Completed' : 'Open task'}</span>
     </label>
     <button class="btn btn-ghost btn-xs btn-square ml-auto opacity-60 hover:opacity-100" title="Close" data-testid="detail-close" style="-webkit-app-region: no-drag" onclick={() => app.select(null)}>
       <i class="ph ph-x text-base"></i>
