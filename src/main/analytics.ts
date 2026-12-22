@@ -21,7 +21,17 @@ const events: Record<string, (args: any[], result: any) => Event> = {
   updateProject: () => ['project_updated'],
   deleteProject: () => ['project_deleted'],
   createTask: ([, projectId]) => ['task_created', { has_project: !!projectId }],
-  updateTask: ([, patch]) => (patch.done === true ? ['task_completed'] : patch.done === false ? ['task_reopened'] : null),
+  createMeeting: ([input]) => ['meeting_created', { has_project: !!input.projectId, minutes: minutes(input.endedAt - input.startedAt) }],
+  updateTask: ([, patch]) =>
+    patch.done === true
+      ? ['task_completed']
+      : patch.done === false
+        ? ['task_reopened']
+        : patch.canceled === true
+          ? ['meeting_canceled']
+          : patch.canceled === false
+            ? ['meeting_restored']
+            : null,
   deleteTask: () => ['task_deleted'],
   startTimer: () => ['timer_started'],
   addEntry: ([, startedAt, endedAt]) => ['time_entry_added', { minutes: minutes(endedAt - startedAt) }],

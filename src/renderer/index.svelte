@@ -11,6 +11,8 @@
   import InvoiceEditor from './components/InvoiceEditor.svelte'
   import FilesList from './components/FilesList.svelte'
   import Timesheet from './components/Timesheet.svelte'
+  import Calendar from './components/Calendar.svelte'
+  import MeetingDialog from './components/MeetingDialog.svelte'
   import TaskDetail from './components/TaskDetail.svelte'
   import ProjectDialog from './components/ProjectDialog.svelte'
   import AwayDialog from './components/AwayDialog.svelte'
@@ -88,6 +90,8 @@
           <InvoiceList />
         {:else if app.view?.kind === 'timesheet'}
           <Timesheet />
+        {:else if app.view?.kind === 'calendar'}
+          <Calendar />
         {:else if app.view?.kind === 'files'}
           <FilesList />
         {:else if app.view?.kind === 'invoice'}
@@ -108,6 +112,7 @@
   </div>
   <StatusBar />
   <ProjectDialog />
+  <MeetingDialog />
   <AwayDialog />
   <SettingsDialog />
   <SetupRequiredDialog />

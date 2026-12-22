@@ -55,7 +55,7 @@
         <option value="none">No project</option>
       </select>
     </div>
-    <p class="text-xs opacity-60 -mt-1" data-testid="picker-remark">Only completed tasks with tracked time are listed. A task can be on more than one invoice.</p>
+    <p class="text-xs opacity-60 -mt-1" data-testid="picker-remark">Only completed tasks with tracked time and meetings that happened are listed. A task can be on more than one invoice.</p>
 
     <div class="max-h-96 overflow-y-auto flex flex-col gap-3">
       {#each groups as group (group.project?.id ?? 'none')}
@@ -75,6 +75,7 @@
                 checked={selected.has(task.id)}
                 onchange={(e) => (e.currentTarget.checked ? selected.add(task.id) : selected.delete(task.id))}
               />
+              {#if task.kind === 'meeting'}<i class="ph ph-users text-base opacity-60 shrink-0" data-testid="picker-meeting"></i>{/if}
               <span class="flex-1 truncate">{task.title}</span>
               {#if task.invoices.length}
                 <span class="text-xs opacity-60 shrink-0 truncate max-w-40" data-testid="picker-task-invoices">

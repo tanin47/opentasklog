@@ -39,6 +39,7 @@
       {@render nav({ kind: d.kind }, d.label, `nav-${d.kind}`, d.icon, null, count ? String(count) : '')}
     {/each}
     {@render nav({ kind: 'all' }, 'All tasks', 'nav-all', 'ph-list-checks', null, '')}
+    {@render nav({ kind: 'calendar' }, 'Calendar', 'nav-calendar', 'ph-calendar-blank', null, app.reviewCount ? String(app.reviewCount) : '')}
     {@render nav({ kind: 'timesheet' }, 'Timesheet', 'nav-timesheet', 'ph-clock', null, '')}
     {@render nav({ kind: 'invoices' }, 'Invoices', 'nav-invoices', 'ph-receipt', null, app.invoices.length ? String(app.invoices.length) : '')}
     {@render nav({ kind: 'files' }, 'Files', 'nav-files', 'ph-paperclip', null, app.attachmentCount ? String(app.attachmentCount) : '')}

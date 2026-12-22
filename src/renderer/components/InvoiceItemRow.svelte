@@ -65,7 +65,7 @@
             if (task) app.select(task)
           }}
         >
-          <i class="ph ph-check-square text-base"></i>
+          <i class={['ph text-base', task?.kind === 'meeting' ? 'ph-users' : 'ph-check-square']}></i>
         </button>
       {/if}
       {#if item.taskId}

@@ -86,7 +86,7 @@ describe('Invoices', () => {
 
         await newInvoice()
         await openDialog('add-tasks', 'task-picker')
-        await expect(byTestId('picker-remark')).toHaveText('Only completed tasks with tracked time are listed. A task can be on more than one invoice.')
+        await expect(byTestId('picker-remark')).toHaveText('Only completed tasks with tracked time and meetings that happened are listed. A task can be on more than one invoice.')
         await expect($('[data-testid="picker-task"][data-task-title="Still open"]')).not.toBeExisting()
         await expect($('[data-testid="picker-task"][data-task-title="Checkout bug"]')).not.toBeExisting()
         for (const title of ['Homepage redesign']) await $(`[data-testid="picker-task"][data-task-title="${title}"] input`).click()

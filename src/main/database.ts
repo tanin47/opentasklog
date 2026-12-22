@@ -1,8 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { migrate } from 'node-jmigrate'
 import m1 from './migrations/1.sql'
+import m2 from './migrations/2.sql'
 
-const scripts = [m1]
+const scripts = [m1, m2]
 
 export const SCHEMA_VERSION = scripts.length
 
