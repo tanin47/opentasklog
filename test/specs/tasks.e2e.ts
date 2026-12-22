@@ -250,6 +250,26 @@ describe('Timer', () => {
 describe('Time entries', () => {
     beforeEach(resetApp)
 
+    it('merges time that overlaps other time on the same task', async () => {
+        await addTask('Homepage redesign')
+        await openTask('Homepage redesign')
+        for (const [start, end] of [[9, 11], [13, 14], [10, 12]]) {
+            await byTestId('add-entry').click()
+            await setInput('entry-start', todayAt(start, 0))
+            await setInput('entry-end', todayAt(end, 0))
+            await byTestId('entry-save').click()
+        }
+        await expect($$('[data-testid="entry-row"]')).toBeElementsArrayOfSize(2)
+        await expect(byTestId('detail-total')).toHaveText('4:00:00')
+
+        await $$('[data-testid="entry-row"]')[1].moveTo()
+        await $$('[data-testid="entry-edit"]')[1].click()
+        await setInput('entry-end', todayAt(13, 30))
+        await byTestId('entry-save').click()
+        await expect($$('[data-testid="entry-row"]')).toBeElementsArrayOfSize(1)
+        await expect(byTestId('entry-duration')).toHaveText('5:00:00')
+    })
+
     it('adds, edits and deletes time manually', async () => {
         await addProject('Acme Website')
         await addTask('Homepage redesign')

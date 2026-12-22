@@ -13,6 +13,7 @@ import type {
   ProjectInput,
   ChecklistItemPatch,
   ChecklistKind,
+  MeetingInput,
   RunningEntry,
   Task,
   TaskPatch,
@@ -31,6 +32,7 @@ export type View =
   | { kind: 'invoice'; invoiceId: string }
   | { kind: 'files' }
   | { kind: 'timesheet' }
+  | { kind: 'calendar' }
 
 export const viewKey = (view: View): string =>
   view.kind === 'project' ? `project:${view.projectId}` : view.kind === 'invoice' ? `invoice:${view.invoiceId}` : view.kind
@@ -68,6 +70,15 @@ function inDateView(task: Task, kind: DateViewKind, now: number): boolean {
   const range = dateViewRange(kind, now)
   if (kind === 'today' && !task.doneAt && task.dueDate && task.dueDate < range.from) return true
   return overlaps(task, range)
+}
+
+export type MeetingStatus = 'upcoming' | 'review' | 'happened' | 'canceled'
+
+export function meetingStatus(task: Task, now: number): MeetingStatus | null {
+  if (task.kind !== 'meeting') return null
+  if (task.canceledAt !== null) return 'canceled'
+  if (task.doneAt !== null) return 'happened'
+  return task.meeting && task.meeting.endedAt <= now ? 'review' : 'upcoming'
 }
 
 const TABS_KEY = 'tabs'
@@ -128,6 +139,7 @@ class AppState {
   version = $state(0)
   error = $state<string | null>(null)
   projectDialog = $state<{ project: Project | null } | null>(null)
+  meetingDialog = $state<{ startedAt: number; endedAt: number } | null>(null)
   away = $state<AwayPrompt | null>(null)
   integrations = $state<IntegrationSettings | null>(null)
   settingsOpen = $state(false)
@@ -196,6 +208,10 @@ class AppState {
     if (view.kind === 'next7' && (inDateView(task, 'today', this.now) || inDateView(task, 'tomorrow', this.now))) return false
     if (isDateView(view)) return inDateView(task, view.kind, this.now)
     return false
+  }
+
+  get reviewCount(): number {
+    return this.tasks.filter((t) => meetingStatus(t, this.now) === 'review').length
   }
 
   get inboxCount(): number {
@@ -390,6 +406,12 @@ class AppState {
       if (dueDate) await api.updateTask(id, { dueDate })
       return id
     })
+  }
+
+  async createMeeting(input: MeetingInput) {
+    const id = await this.mutate(() => api.createMeeting(input))
+    if (id) this.selectedTaskId = id
+    return id
   }
 
   updateTask(id: string, patch: TaskPatch) {

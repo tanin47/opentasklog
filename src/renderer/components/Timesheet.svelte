@@ -44,7 +44,7 @@
           <tr class="hover:bg-base-200 text-[13px]" data-testid="timesheet-row" data-title={task.title}>
             <td>
               <button class="flex items-center gap-2 min-w-0 max-w-full text-left cursor-pointer" data-testid="timesheet-task" onclick={() => app.select(task)}>
-                {#if task.doneAt}<i class="ph ph-check-circle text-base opacity-60 shrink-0"></i>{/if}
+                {#if task.kind === 'meeting'}<i class="ph ph-users text-base opacity-60 shrink-0"></i>{:else if task.doneAt}<i class="ph ph-check-circle text-base opacity-60 shrink-0"></i>{/if}
                 <span class="truncate">{task.title}</span>
               </button>
             </td>

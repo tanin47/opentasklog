@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Priority, Task } from '../../shared/types'
-  import { app } from '../state.svelte'
-  import { formatDateRange, formatDueDate, isOverdue } from '../format'
+  import { app, meetingStatus } from '../state.svelte'
+  import { formatDateRange, formatDueDate, formatTime, isOverdue } from '../format'
 
   let {
     task,
@@ -17,7 +17,8 @@
   const dateText = $derived(
     task.dueDate ? (task.startDate ? formatDateRange(task.startDate, task.dueDate, app.now) : formatDueDate(task.dueDate, app.now)) : '',
   )
-  const overdue = $derived(!!task.dueDate && !task.doneAt && isOverdue(task.dueDate, app.now))
+  const overdue = $derived(!!task.dueDate && !task.doneAt && task.kind === 'task' && isOverdue(task.dueDate, app.now))
+  const status = $derived(meetingStatus(task, app.now))
 
   function schedule(e: MouseEvent & { currentTarget: HTMLElement }) {
     e.stopPropagation()
@@ -40,14 +41,23 @@
   }}
 >
   <div class="h-6 flex items-center shrink-0">
-    <input
-      type="checkbox"
-      class="checkbox checkbox-xs"
-      checked={!!task.doneAt}
-      data-testid="task-done"
-      onclick={(e) => e.stopPropagation()}
-      onchange={(e) => app.updateTask(task.id, { done: e.currentTarget.checked })}
-    />
+    {#if status}
+      <i
+        class={['ph ph-users text-base w-4 text-center', status === 'review' ? 'text-warning' : 'opacity-60']}
+        title={{ upcoming: 'Upcoming meeting', review: 'Did this meeting happen?', happened: 'Meeting happened', canceled: 'Meeting canceled' }[status]}
+        data-testid="task-meeting"
+        data-status={status}
+      ></i>
+    {:else}
+      <input
+        type="checkbox"
+        class="checkbox checkbox-xs"
+        checked={!!task.doneAt}
+        data-testid="task-done"
+        onclick={(e) => e.stopPropagation()}
+        onchange={(e) => app.updateTask(task.id, { done: e.currentTarget.checked })}
+      />
+    {/if}
   </div>
   <span class={['flex-1 min-w-24 truncate text-[13px] leading-6', task.doneAt && 'line-through opacity-50']} title={task.title} data-testid="task-title">{task.title}</span>
   <div class="h-6 flex items-center gap-2 shrink-0 whitespace-nowrap">
@@ -78,7 +88,11 @@
         <option value="3"><i class="ph ph-flag text-sm shrink-0 text-error"></i>High</option>
       </select>
     {/if}
-    {#if dateText}
+    {#if task.meeting}
+      <span class="flex items-center gap-1 text-xs shrink-0 tabular-nums opacity-60" data-testid="task-date">
+        <i class="ph ph-clock text-sm"></i>{task.dueDate ? formatDueDate(task.dueDate, app.now) : ''} {formatTime(task.meeting.startedAt)}
+      </span>
+    {:else if dateText}
       <button
         class={['flex items-center gap-1 text-xs shrink-0 tabular-nums rounded px-1 -mx-1 hover:bg-base-content/10', overdue ? 'text-error' : 'opacity-60 hover:opacity-100']}
         title="Change date"
@@ -136,7 +150,9 @@
         {/each}
       </select>
     {/if}
-    {#if running}
+    {#if status}
+      <span class="w-6 shrink-0"></span>
+    {:else if running}
       <button class="btn btn-ghost btn-xs btn-square text-error" title="Stop timer" data-testid="task-stop" onclick={(e) => { e.stopPropagation(); app.stopTimer() }}>
         <i class="ph ph-stop text-base"></i>
       </button>

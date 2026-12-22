@@ -2,8 +2,8 @@
   import { untrack } from 'svelte'
   import type { Priority, Task, TimeEntry } from '../../shared/types'
   import { api } from '../api'
-  import { app } from '../state.svelte'
-  import { formatClock } from '../format'
+  import { app, meetingStatus } from '../state.svelte'
+  import { formatClock, formatDay, formatTime } from '../format'
   import EntryRow from './EntryRow.svelte'
   import EntryForm from './EntryForm.svelte'
   import TaskSchedule from './TaskSchedule.svelte'
@@ -21,9 +21,13 @@
   let adding = $state(false)
   let confirmingDelete = $state(false)
   let dragDepth = $state(0)
+  let editingTime = $state(false)
 
   const running = $derived(app.running?.taskId === task.id)
   const project = $derived(app.project(task.projectId))
+  const status = $derived(meetingStatus(task, app.now))
+  const meeting = $derived(task.meeting)
+  const statusLabel = { upcoming: 'Upcoming meeting', review: 'Did this happen?', happened: 'Meeting happened', canceled: 'Meeting canceled' }
 
   const wholeMinute = (ms: number) => Math.floor(ms / 60000) * 60000
 
@@ -74,6 +78,12 @@
     void app.attachFiles(task.id, files)
   }
 
+  async function saveTime(startedAt: number, endedAt: number | null) {
+    if (!meeting) return
+    await app.updateEntry(meeting.entryId, startedAt, endedAt)
+    if (!app.error) editingTime = false
+  }
+
   async function add(startedAt: number, endedAt: number | null) {
     await app.addEntry(task.id, startedAt, endedAt!)
     if (!app.error) adding = false
@@ -90,16 +100,22 @@
   {ondrop}
 >
   <header class={['h-9 shrink-0 flex items-center gap-2 pl-4 bg-base-300 border-b border-base-content/10 text-xs', mac && 'pr-1']} style="-webkit-app-region: drag">
-    <label class="flex items-center gap-2 min-w-0 opacity-60 cursor-pointer" style="-webkit-app-region: no-drag" data-testid="detail-status">
-      <input
-        type="checkbox"
-        class="checkbox checkbox-xs shrink-0"
-        checked={!!task.doneAt}
-        data-testid="detail-done"
-        onchange={(e) => app.updateTask(task.id, { done: e.currentTarget.checked })}
-      />
-      <span class="truncate">{task.doneAt ? 'Completed' : 'Open task'}</span>
-    </label>
+    {#if status}
+      <span class="flex items-center gap-2 min-w-0 opacity-60" data-testid="detail-status">
+        <i class="ph ph-users text-sm shrink-0"></i><span class="truncate">{statusLabel[status]}</span>
+      </span>
+    {:else}
+      <label class="flex items-center gap-2 min-w-0 opacity-60 cursor-pointer" style="-webkit-app-region: no-drag" data-testid="detail-status">
+        <input
+          type="checkbox"
+          class="checkbox checkbox-xs shrink-0"
+          checked={!!task.doneAt}
+          data-testid="detail-done"
+          onchange={(e) => app.updateTask(task.id, { done: e.currentTarget.checked })}
+        />
+        <span class="truncate">{task.doneAt ? 'Completed' : 'Open task'}</span>
+      </label>
+    {/if}
     <button class="btn btn-ghost btn-xs btn-square ml-auto opacity-60 hover:opacity-100" title="Close" data-testid="detail-close" style="-webkit-app-region: no-drag" onclick={() => app.select(null)}>
       <i class="ph ph-x text-base"></i>
     </button>
@@ -176,7 +192,54 @@
       </div>
     </div>
 
-    <TaskSchedule {task} prefix="detail" />
+    {#if status && meeting}
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-2 text-[13px] opacity-80 whitespace-nowrap">
+          <i class="ph ph-calendar-blank text-base"></i>When
+          {#if !editingTime}
+            <button
+              class={['ml-auto flex items-center gap-1 rounded px-1 -mx-1 tabular-nums hover:bg-base-content/10 cursor-pointer', status === 'canceled' && 'line-through']}
+              title="Change time"
+              data-testid="detail-meeting-time"
+              onclick={() => (editingTime = true)}
+            >
+              {formatDay(meeting.startedAt, app.now)}, {formatTime(meeting.startedAt)} – {formatTime(meeting.endedAt)}
+            </button>
+          {/if}
+        </div>
+        {#if editingTime}
+          <EntryForm startedAt={meeting.startedAt} endedAt={meeting.endedAt} onsave={saveTime} oncancel={() => (editingTime = false)} />
+        {/if}
+      </div>
+
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border border-base-content/10 rounded-lg px-3 py-2 text-[13px]" data-testid="detail-meeting">
+        {#if status === 'review'}
+          <button class="btn btn-ghost btn-xs" data-testid="meeting-happened" onclick={() => app.updateTask(task.id, { done: true })}>
+            <i class="ph ph-check text-base"></i>Happened
+          </button>
+          <button class="btn btn-ghost btn-xs" data-testid="meeting-cancel" onclick={() => app.updateTask(task.id, { canceled: true })}>
+            <i class="ph ph-x text-base"></i>Didn't happen
+          </button>
+        {:else if status === 'upcoming'}
+          <span class="opacity-60 flex-1 min-w-40">Its time counts once you confirm it happened.</span>
+          <button class="btn btn-ghost btn-xs ml-auto" data-testid="meeting-cancel" onclick={() => app.updateTask(task.id, { canceled: true })}>Cancel meeting</button>
+        {:else}
+          <div class="mr-auto">
+            <div class="opacity-60">{status === 'happened' ? 'Billable' : 'Canceled, not billable'}</div>
+            <div class="text-xl font-semibold tabular-nums" data-testid="detail-total">{formatClock(app.taskMs(task))}</div>
+          </div>
+          <button
+            class="btn btn-ghost btn-xs"
+            data-testid="meeting-undo"
+            onclick={() => app.updateTask(task.id, status === 'happened' ? { done: false } : { canceled: false })}
+          >
+            <i class="ph ph-arrow-counter-clockwise text-base"></i>Undo
+          </button>
+        {/if}
+      </div>
+    {:else}
+      <TaskSchedule {task} prefix="detail" />
+    {/if}
 
     {#key task.id}
       <TaskChecklist taskId={task.id} kind="blocker" items={task.blockers} />
@@ -194,48 +257,50 @@
 
     <TaskAttachments taskId={task.id} />
 
-    <div class="flex items-center gap-3 border border-base-content/10 rounded-lg px-3 py-2">
-      <div>
-        <div class="text-[13px] opacity-60">Total tracked</div>
-        <div class={['text-xl font-semibold tabular-nums', running && 'text-success']} data-testid="detail-total">{formatClock(app.taskMs(task))}</div>
-      </div>
-      {#if running}
-        <button class="btn btn-sm ml-auto text-error" data-testid="detail-stop" onclick={() => app.stopTimer()}>
-          <i class="ph ph-stop text-base"></i>Stop
-        </button>
-      {:else}
-        <button class="btn btn-sm ml-auto" data-testid="detail-start" onclick={() => app.startTimer(task.id)}>
-          <i class="ph ph-play text-base"></i>Start
-        </button>
-      {/if}
-    </div>
-
-    <div>
-      <div class="text-xs uppercase tracking-wide opacity-50 mb-1">Time entries</div>
-      <div class="flex flex-col" data-testid="entries">
-        {#each entries as entry (entry.id)}
-          <EntryRow {entry} />
+    {#if !status}
+      <div class="flex items-center gap-3 border border-base-content/10 rounded-lg px-3 py-2">
+        <div>
+          <div class="text-[13px] opacity-60">Total tracked</div>
+          <div class={['text-xl font-semibold tabular-nums', running && 'text-success']} data-testid="detail-total">{formatClock(app.taskMs(task))}</div>
+        </div>
+        {#if running}
+          <button class="btn btn-sm ml-auto text-error" data-testid="detail-stop" onclick={() => app.stopTimer()}>
+            <i class="ph ph-stop text-base"></i>Stop
+          </button>
         {:else}
-          {#if !adding}<p class="text-[13px] opacity-40 py-2">No time tracked yet</p>{/if}
-        {/each}
+          <button class="btn btn-sm ml-auto" data-testid="detail-start" onclick={() => app.startTimer(task.id)}>
+            <i class="ph ph-play text-base"></i>Start
+          </button>
+        {/if}
       </div>
-      {#if adding}
-        <EntryForm startedAt={wholeMinute(Date.now()) - 3600000} endedAt={wholeMinute(Date.now())} onsave={add} oncancel={() => (adding = false)} />
-      {:else}
-        <button class="inline-flex items-center gap-1 self-start text-xs opacity-70 hover:opacity-100 cursor-pointer mt-1" data-testid="add-entry" onclick={() => (adding = true)}>
-          <i class="ph ph-plus text-base"></i>Add time manually
-        </button>
-      {/if}
-    </div>
+
+      <div>
+        <div class="text-xs uppercase tracking-wide opacity-50 mb-1">Time entries</div>
+        <div class="flex flex-col" data-testid="entries">
+          {#each entries as entry (entry.id)}
+            <EntryRow {entry} />
+          {:else}
+            {#if !adding}<p class="text-[13px] opacity-40 py-2">No time tracked yet</p>{/if}
+          {/each}
+        </div>
+        {#if adding}
+          <EntryForm startedAt={wholeMinute(Date.now()) - 3600000} endedAt={wholeMinute(Date.now())} onsave={add} oncancel={() => (adding = false)} />
+        {:else}
+          <button class="inline-flex items-center gap-1 self-start text-xs opacity-70 hover:opacity-100 cursor-pointer mt-1" data-testid="add-entry" onclick={() => (adding = true)}>
+            <i class="ph ph-plus text-base"></i>Add time manually
+          </button>
+        {/if}
+      </div>
+    {/if}
 
     <div class="mt-auto pt-4 flex items-center gap-2">
       {#if confirmingDelete}
-        <span class="text-[13px] opacity-70">Delete this task and its time?</span>
+        <span class="text-[13px] opacity-70">{status ? 'Delete this meeting?' : 'Delete this task and its time?'}</span>
         <button class="btn btn-ghost btn-xs text-error ml-auto" data-testid="task-delete-confirm" onclick={() => app.deleteTask(task.id)}>Delete</button>
         <button class="btn btn-ghost btn-xs" onclick={() => (confirmingDelete = false)}>Cancel</button>
       {:else}
         <button class="btn btn-ghost btn-xs text-error opacity-70" data-testid="task-delete" onclick={() => (confirmingDelete = true)}>
-          <i class="ph ph-trash text-base"></i>Delete task
+          <i class="ph ph-trash text-base"></i>{status ? 'Delete meeting' : 'Delete task'}
         </button>
       {/if}
     </div>

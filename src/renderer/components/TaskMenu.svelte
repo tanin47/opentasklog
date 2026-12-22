@@ -93,18 +93,20 @@
 
   <div class="my-1 border-t border-base-content/10"></div>
 
-  {#each dates as d (d.id)}
-    {#snippet dateContent()}
-      <i class="ph ph-calendar-blank text-sm opacity-70"></i>{d.label}<span class="ml-auto text-xs opacity-50">{d.weekday}</span>
-    {/snippet}
-    {@render item(`task-menu-date-${d.id}`, () => setDue(d.value), dateContent, task.dueDate === d.value ? 'font-semibold' : '')}
-  {/each}
-  {#if task.dueDate}
-    {#snippet clearContent()}<i class="ph ph-calendar-x text-sm opacity-70"></i>Clear date{/snippet}
-    {@render item('task-menu-date-clear', () => update({ startDate: null, dueDate: null }), clearContent)}
-  {/if}
+  {#if task.kind === 'task'}
+    {#each dates as d (d.id)}
+      {#snippet dateContent()}
+        <i class="ph ph-calendar-blank text-sm opacity-70"></i>{d.label}<span class="ml-auto text-xs opacity-50">{d.weekday}</span>
+      {/snippet}
+      {@render item(`task-menu-date-${d.id}`, () => setDue(d.value), dateContent, task.dueDate === d.value ? 'font-semibold' : '')}
+    {/each}
+    {#if task.dueDate}
+      {#snippet clearContent()}<i class="ph ph-calendar-x text-sm opacity-70"></i>Clear date{/snippet}
+      {@render item('task-menu-date-clear', () => update({ startDate: null, dueDate: null }), clearContent)}
+    {/if}
 
-  <div class="my-1 border-t border-base-content/10"></div>
+    <div class="my-1 border-t border-base-content/10"></div>
+  {/if}
 
   <div class="relative" role="none" onmouseenter={() => (projectsOpen = true)} onmouseleave={() => (projectsOpen = false)}>
     {#snippet projectContent()}

@@ -17,8 +17,11 @@ import type {
   ChecklistItem,
   ChecklistItemPatch,
   ChecklistKind,
+  MeetingInput,
+  MeetingTime,
   RunningEntry,
   Task,
+  TaskKind,
   TaskPatch,
   TimeEntry,
 } from '../shared/types'
@@ -44,9 +47,20 @@ export function createApi(db: DatabaseSync) {
     return text
   }
 
-  const requireTask = (id: string) => {
-    if (!get('SELECT id FROM tasks WHERE id = ? AND deleted_at IS NULL', id)) throw new Error('Task not found')
+  const requireTask = (id: string): TaskKind => {
+    const task = get<{ kind: TaskKind }>('SELECT kind FROM tasks WHERE id = ? AND deleted_at IS NULL', id)
+    if (!task) throw new Error('Task not found')
+    return task.kind
   }
+
+  const counted = "(t.kind = 'task' OR (t.done_at IS NOT NULL AND t.canceled_at IS NULL))"
+
+  const entryTask = (id: string) =>
+    get<{ taskId: string; kind: TaskKind; endedAt: number | null }>(
+      `SELECT e.task_id AS taskId, t.kind, e.ended_at AS endedAt FROM time_entries e JOIN tasks t ON t.id = e.task_id
+       WHERE e.id = ? AND e.deleted_at IS NULL`,
+      id,
+    )
 
   const requireProject = (id: string) => {
     if (!get('SELECT id FROM projects WHERE id = ? AND deleted_at IS NULL', id)) throw new Error('Project not found')
@@ -85,7 +99,7 @@ export function createApi(db: DatabaseSync) {
   const taskItem = (taskId: string) => {
     const task = get<{ title: string; trackedMs: number; firstStart: number | null; lastEnd: number | null }>(
       `SELECT t.title, COALESCE(SUM(e.ended_at - e.started_at), 0) AS trackedMs, MIN(e.started_at) AS firstStart, MAX(e.ended_at) AS lastEnd
-       FROM tasks t LEFT JOIN time_entries e ON e.task_id = t.id AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL
+       FROM tasks t LEFT JOIN time_entries e ON e.task_id = t.id AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL AND ${counted}
        WHERE t.id = ? GROUP BY t.id`,
       taskId,
     )
@@ -107,8 +121,31 @@ export function createApi(db: DatabaseSync) {
     }
   }
 
+  const mergeOverlaps = (taskIds: string[]) => {
+    const now = Date.now()
+    for (const taskId of new Set(taskIds)) {
+      let current: { id: string; startedAt: number; endedAt: number } | null = null
+      for (const entry of all<{ id: string; startedAt: number; endedAt: number }>(
+        `SELECT id, started_at AS startedAt, ended_at AS endedAt FROM time_entries
+         WHERE task_id = ? AND deleted_at IS NULL AND ended_at IS NOT NULL ORDER BY started_at, id`,
+        taskId,
+      )) {
+        if (current && entry.startedAt < current.endedAt) {
+          if (entry.endedAt > current.endedAt) {
+            current.endedAt = entry.endedAt
+            run('UPDATE time_entries SET ended_at = ?, updated_at = ? WHERE id = ?', current.endedAt, now, current.id)
+          }
+          run('UPDATE time_entries SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, entry.id)
+        } else {
+          current = entry
+        }
+      }
+    }
+  }
+
   const syncingItems = (taskIds: string[], change: () => void) => {
     change()
+    mergeOverlaps(taskIds)
     syncItems(taskIds)
   }
 
@@ -139,7 +176,7 @@ export function createApi(db: DatabaseSync) {
            COALESCE((
              SELECT SUM(e.ended_at - e.started_at) FROM time_entries e JOIN tasks t ON t.id = e.task_id
              WHERE t.project_id = p.id AND t.deleted_at IS NULL AND e.deleted_at IS NULL
-               AND e.ended_at IS NOT NULL AND e.started_at >= ?
+               AND e.ended_at IS NOT NULL AND e.started_at >= ? AND ${counted}
            ), 0) AS weekMs
          FROM projects p WHERE p.deleted_at IS NULL ORDER BY p.name COLLATE NOCASE`,
         weekStart,
@@ -159,23 +196,38 @@ export function createApi(db: DatabaseSync) {
       )) {
         checklists[kind].set(taskId, [...(checklists[kind].get(taskId) ?? []), item])
       }
-      const tasks = all<Omit<Task, 'invoices' | 'repeat' | 'subtasks' | 'blockers'> & { repeat: string | null }>(
-        `SELECT t.id, t.project_id AS projectId, t.title, t.notes, t.done_at AS doneAt, t.start_date AS startDate, t.due_date AS dueDate, t.priority, t.repeat_rule AS repeat, t.created_at AS createdAt,
+      const meetings = new Map<string, MeetingTime>()
+      for (const { taskId, ...time } of all<MeetingTime & { taskId: string }>(
+        `SELECT e.task_id AS taskId, e.id AS entryId, e.started_at AS startedAt, e.ended_at AS endedAt
+         FROM time_entries e JOIN tasks t ON t.id = e.task_id
+         WHERE t.kind = 'meeting' AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL ORDER BY e.started_at DESC`,
+      )) {
+        meetings.set(taskId, time)
+      }
+      const tasks = all<Omit<Task, 'invoices' | 'repeat' | 'subtasks' | 'blockers' | 'meeting'> & { repeat: string | null }>(
+        `SELECT t.id, t.kind, t.project_id AS projectId, t.title, t.notes, t.done_at AS doneAt, t.canceled_at AS canceledAt, t.start_date AS startDate, t.due_date AS dueDate, t.priority, t.repeat_rule AS repeat, t.created_at AS createdAt,
            COALESCE((
              SELECT SUM(e.ended_at - e.started_at) FROM time_entries e
-             WHERE e.task_id = t.id AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL
+             WHERE e.task_id = t.id AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL AND ${counted}
            ), 0) AS trackedMs,
-           (SELECT MIN(e.started_at) FROM time_entries e WHERE e.task_id = t.id AND e.deleted_at IS NULL) AS trackedFrom,
-           (SELECT MAX(COALESCE(e.ended_at, e.started_at)) FROM time_entries e WHERE e.task_id = t.id AND e.deleted_at IS NULL) AS trackedTo
+           (SELECT MIN(e.started_at) FROM time_entries e WHERE e.task_id = t.id AND e.deleted_at IS NULL AND ${counted}) AS trackedFrom,
+           (SELECT MAX(COALESCE(e.ended_at, e.started_at)) FROM time_entries e WHERE e.task_id = t.id AND e.deleted_at IS NULL AND ${counted}) AS trackedTo
          FROM tasks t
          WHERE t.deleted_at IS NULL ORDER BY t.created_at DESC, t.id DESC`,
-      ).map((t) => ({ ...t, repeat: parseRepeat(t.repeat), invoices: taskInvoices.get(t.id) ?? [], subtasks: checklists.subtask.get(t.id) ?? [], blockers: checklists.blocker.get(t.id) ?? [] }))
+      ).map((t) => ({
+        ...t,
+        repeat: parseRepeat(t.repeat),
+        meeting: meetings.get(t.id) ?? null,
+        invoices: taskInvoices.get(t.id) ?? [],
+        subtasks: checklists.subtask.get(t.id) ?? [],
+        blockers: checklists.blocker.get(t.id) ?? [],
+      }))
       const running = get<RunningEntry>(
         'SELECT id, task_id AS taskId, started_at AS startedAt FROM time_entries WHERE ended_at IS NULL AND deleted_at IS NULL',
       )
       const week = get<{ ms: number }>(
         `SELECT COALESCE(SUM(e.ended_at - e.started_at), 0) AS ms FROM time_entries e JOIN tasks t ON t.id = e.task_id
-         WHERE t.deleted_at IS NULL AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL AND e.started_at >= ?`,
+         WHERE t.deleted_at IS NULL AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL AND e.started_at >= ? AND ${counted}`,
         weekStart,
       )
       const invoices = all<InvoiceSummary>(
@@ -232,8 +284,34 @@ export function createApi(db: DatabaseSync) {
       return id
     },
 
+    createMeeting(input: MeetingInput): string {
+      const text = requireText(input.title, 'Meeting title')
+      if (input.projectId) requireProject(input.projectId)
+      validateRange(input.startedAt, input.endedAt)
+      const now = Date.now()
+      const id = uuidv7(now)
+      transaction(db, () => {
+        run(
+          `INSERT INTO tasks (id, kind, project_id, title, due_date, created_at, updated_at) VALUES (?, 'meeting', ?, ?, ?, ?, ?)`,
+          id, input.projectId, text, localDate(input.startedAt), now, now,
+        )
+        run(
+          'INSERT INTO time_entries (id, task_id, started_at, ended_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          uuidv7(now), id, input.startedAt, input.endedAt, now, now,
+        )
+      })
+      return id
+    },
+
     updateTask(id: string, patch: TaskPatch): void {
-      requireTask(id)
+      const kind = requireTask(id)
+      if (kind === 'meeting') {
+        if (patch.startDate !== undefined || patch.dueDate !== undefined) throw new Error("A meeting's date comes from its time")
+        if (patch.repeat) throw new Error("A meeting can't repeat")
+      } else if (patch.canceled !== undefined) {
+        throw new Error('Only a meeting can be canceled')
+      }
+      if (patch.done !== undefined && patch.canceled !== undefined) throw new Error("A meeting can't be done and canceled at once")
       const now = Date.now()
       const current = get<{ startDate: string | null; dueDate: string | null; doneAt: number | null; repeatRule: string | null }>(
         'SELECT start_date AS startDate, due_date AS dueDate, done_at AS doneAt, repeat_rule AS repeatRule FROM tasks WHERE id = ?',
@@ -258,8 +336,12 @@ export function createApi(db: DatabaseSync) {
         params.push(patch.projectId)
       }
       if (patch.done !== undefined) {
-        sets.push('done_at = ?')
+        sets.push('done_at = ?', 'canceled_at = NULL')
         params.push(patch.done ? now : null)
+      }
+      if (patch.canceled !== undefined) {
+        sets.push('done_at = ?', 'canceled_at = ?')
+        params.push(patch.canceled ? now : null, patch.canceled ? now : null)
       }
       if (patch.priority !== undefined) {
         if (![0, 1, 2, 3].includes(patch.priority)) throw new Error('Invalid priority')
@@ -294,7 +376,7 @@ export function createApi(db: DatabaseSync) {
           )
         }
         run(`UPDATE tasks SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`, ...params, now, id)
-        if (patch.done || patch.title !== undefined) syncItems([id])
+        if (patch.done !== undefined || patch.canceled !== undefined || patch.title !== undefined) syncItems([id])
         if (patch.done && current.doneAt === null && rule && dueDate !== null) {
           const nextDue = nextOccurrence(rule, rule.from === 'due' ? dueDate : localDate(now))
           const nextStart = startDate && addDays(nextDue, -daysBetween(startDate, dueDate))
@@ -383,7 +465,7 @@ export function createApi(db: DatabaseSync) {
     },
 
     startTimer(taskId: string): string {
-      requireTask(taskId)
+      if (requireTask(taskId) === 'meeting') throw new Error("A meeting's time comes from its schedule")
       const now = Date.now()
       const id = uuidv7(now)
       transaction(db, () => {
@@ -408,8 +490,18 @@ export function createApi(db: DatabaseSync) {
       )
     },
 
+    listEntriesBetween(from: number, to: number): TimeEntry[] {
+      return all<TimeEntry>(
+        `SELECT e.id, e.task_id AS taskId, e.started_at AS startedAt, e.ended_at AS endedAt FROM time_entries e
+         JOIN tasks t ON t.id = e.task_id AND t.deleted_at IS NULL
+         WHERE e.deleted_at IS NULL AND e.started_at < ? AND COALESCE(e.ended_at, ?) > ?
+         ORDER BY e.started_at, e.id`,
+        to, Date.now(), from,
+      )
+    },
+
     addEntry(taskId: string, startedAt: number, endedAt: number): string {
-      requireTask(taskId)
+      if (requireTask(taskId) === 'meeting') throw new Error("A meeting's time comes from its schedule")
       validateRange(startedAt, endedAt)
       const now = Date.now()
       const id = uuidv7(now)
@@ -425,10 +517,7 @@ export function createApi(db: DatabaseSync) {
     },
 
     updateEntry(id: string, startedAt: number, endedAt: number | null): void {
-      const entry = get<{ taskId: string; endedAt: number | null }>(
-        'SELECT task_id AS taskId, ended_at AS endedAt FROM time_entries WHERE id = ? AND deleted_at IS NULL',
-        id,
-      )
+      const entry = entryTask(id)
       if (!entry) throw new Error('Time entry not found')
       const now = Date.now()
       if (endedAt === null) {
@@ -438,9 +527,10 @@ export function createApi(db: DatabaseSync) {
         validateRange(startedAt, endedAt)
       }
       transaction(db, () =>
-        syncingItems([entry.taskId], () =>
-          run('UPDATE time_entries SET started_at = ?, ended_at = ?, updated_at = ? WHERE id = ?', startedAt, endedAt, now, id),
-        ),
+        syncingItems([entry.taskId], () => {
+          run('UPDATE time_entries SET started_at = ?, ended_at = ?, updated_at = ? WHERE id = ?', startedAt, endedAt, now, id)
+          if (entry.kind === 'meeting') run('UPDATE tasks SET due_date = ?, updated_at = ? WHERE id = ?', localDate(startedAt), now, entry.taskId)
+        }),
       )
     },
 
@@ -554,14 +644,15 @@ export function createApi(db: DatabaseSync) {
       requireInvoice(invoiceId)
       transaction(db, () => {
         for (const taskId of taskIds) {
-          const task = get<{ title: string; doneAt: number | null; rate: number | null }>(
-            `SELECT t.title, t.done_at AS doneAt, p.hourly_rate_cents AS rate
+          const task = get<{ title: string; kind: TaskKind; doneAt: number | null; canceledAt: number | null; rate: number | null }>(
+            `SELECT t.title, t.kind, t.done_at AS doneAt, t.canceled_at AS canceledAt, p.hourly_rate_cents AS rate
              FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
              WHERE t.id = ? AND t.deleted_at IS NULL`,
             taskId,
           )
           if (!task) throw new Error('Task not found')
-          if (task.doneAt === null) throw new Error(`"${task.title}" isn't completed`)
+          if (task.canceledAt !== null) throw new Error(`"${task.title}" was canceled`)
+          if (task.doneAt === null) throw new Error(task.kind === 'meeting' ? `"${task.title}" hasn't been marked as happened` : `"${task.title}" isn't completed`)
           const { description, quantity } = taskItem(taskId)!
           const now = Date.now()
           run(
@@ -654,6 +745,7 @@ export function createApi(db: DatabaseSync) {
     },
 
     deleteEntry(id: string): void {
+      if (entryTask(id)?.kind === 'meeting') throw new Error('A meeting needs its time. Delete the meeting instead.')
       const now = Date.now()
       transaction(db, () =>
         syncingItems(entryTaskIds(id), () =>

@@ -7,12 +7,23 @@ export interface Project {
   weekMs: number
 }
 
+export type TaskKind = 'task' | 'meeting'
+
+export interface MeetingTime {
+  entryId: string
+  startedAt: number
+  endedAt: number
+}
+
 export interface Task {
   id: string
+  kind: TaskKind
   projectId: string | null
   title: string
   notes: string
   doneAt: number | null
+  canceledAt: number | null
+  meeting: MeetingTime | null
   startDate: string | null
   dueDate: string | null
   priority: Priority
@@ -27,6 +38,13 @@ export interface Task {
 }
 
 export type ChecklistKind = 'subtask' | 'blocker'
+
+export interface MeetingInput {
+  title: string
+  projectId: string | null
+  startedAt: number
+  endedAt: number
+}
 
 export interface ChecklistItem {
   id: string
@@ -221,6 +239,7 @@ export interface TaskPatch {
   notes?: string
   projectId?: string | null
   done?: boolean
+  canceled?: boolean
   startDate?: string | null
   dueDate?: string | null
   priority?: Priority
