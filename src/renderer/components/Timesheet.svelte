@@ -1,12 +1,19 @@
 <script lang="ts">
   import { app } from '../state.svelte'
   import { formatHours } from '../format'
+  import { formatDateSpan } from '../../shared/format'
 
   const rows = $derived(
     app.tasks
       .map((task) => ({ task, ms: app.taskMs(task) }))
       .filter((r) => r.ms > 0)
-      .sort((a, b) => b.ms - a.ms || a.task.title.localeCompare(b.task.title)),
+      .sort(
+        (a, b) =>
+          Number(a.task.invoices.length > 0) - Number(b.task.invoices.length > 0) ||
+          (b.task.dueDate ?? '').localeCompare(a.task.dueDate ?? '') ||
+          b.ms - a.ms ||
+          a.task.title.localeCompare(b.task.title),
+      ),
   )
   const totalMs = $derived(rows.reduce((sum, r) => sum + r.ms, 0))
 </script>
@@ -24,8 +31,10 @@
       <thead>
         <tr class="text-xs opacity-60">
           <th>Task</th>
-          <th class="w-1/4">Project</th>
-          <th class="w-32 text-right">Time spent</th>
+          <th class="w-1/5">Project</th>
+          <th class="w-48">Tracked</th>
+          <th class="w-28">Invoice</th>
+          <th class="w-28 text-right">Time spent</th>
         </tr>
       </thead>
       <tbody>
@@ -43,6 +52,20 @@
               {#if project}
                 <span class="flex items-center gap-2 min-w-0 opacity-70">
                   <span class="size-2.5 rounded-sm shrink-0" style:background={project.color}></span><span class="truncate">{project.name}</span>
+                </span>
+              {/if}
+            </td>
+            <td class="whitespace-nowrap tabular-nums opacity-70" data-testid="timesheet-dates">
+              {#if task.trackedFrom !== null}{formatDateSpan(task.trackedFrom, running ? app.now : (task.trackedTo ?? task.trackedFrom))}{/if}
+            </td>
+            <td>
+              {#if task.invoices.length}
+                {@const [first, ...others] = task.invoices}
+                <span class="flex items-center gap-1.5 min-w-0 whitespace-nowrap" title={others.length ? `Also on ${others.map((i) => i.number).join(', ')}` : undefined} data-testid="timesheet-invoice">
+                  <button class="inline-flex items-center gap-1 min-w-0 opacity-70 hover:opacity-100 cursor-pointer" data-testid="timesheet-invoice-link" onclick={() => app.show({ kind: 'invoice', invoiceId: first.id })}>
+                    <i class="ph ph-receipt text-base shrink-0"></i><span class="truncate">{first.number}</span>
+                  </button>
+                  {#if others.length}<span class="text-xs opacity-50 shrink-0" data-testid="timesheet-invoice-more">+{others.length}</span>{/if}
                 </span>
               {/if}
             </td>

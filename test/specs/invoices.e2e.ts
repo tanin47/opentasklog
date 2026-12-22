@@ -96,9 +96,9 @@ describe('Invoices', () => {
         await expect(items()).toBeElementsArrayOfSize(1)
         const today = new Date()
         const todayText = `${today.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${today.getFullYear()}`
-        await expect(item(0, 'item-description')).toHaveValue(`Homepage redesign (${todayText})`)
-        await expect(item(0, 'item-quantity')).toHaveValue('1.5')
-        await expect(item(0, 'item-rate')).toHaveValue('150.00')
+        await expect(item(0, 'item-description')).toHaveText(`Homepage redesign (${todayText})`)
+        await expect(item(0, 'item-quantity')).toHaveText('1.5')
+        await expect(item(0, 'item-rate')).toHaveText('150.00')
         await expect(item(0, 'item-amount')).toHaveText('$225.00')
         await expect(byTestId('invoice-total')).toHaveText('$225.00')
 
@@ -137,8 +137,15 @@ describe('Invoices', () => {
         await expect(byTestId('invoice-editor')).toBeDisplayed()
 
         await item(0, 'item-task').click()
-        await expect(tab('Acme Website')).toHaveAttribute('data-active', 'true')
+        await expect(tab('INV-0001')).toHaveAttribute('data-active', 'true')
         await expect(byTestId('detail-title')).toHaveValue('Invoiced task')
+        await browser.keys('Escape')
+        await expect(byTestId('detail-title')).not.toBeExisting()
+
+        await item(0, 'item-description').click()
+        await expect(byTestId('invoice-editor')).toBeDisplayed()
+        await expect(byTestId('detail-title')).toHaveValue('Invoiced task')
+        await expect(byTestId('entry-row')).toBeExisting()
     })
 
     it('puts a task on more than one invoice', async () => {
@@ -176,15 +183,73 @@ describe('Invoices', () => {
         await expect(tab('INV-0002')).toHaveAttribute('data-active', 'true')
     })
 
-    it('edits line items', async () => {
+    it('keeps a line item from a task in sync with the task and locks it', async () => {
+        const date = (offset: number) => {
+            const d = new Date()
+            d.setDate(d.getDate() + offset)
+            return d
+        }
+        const input = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        const full = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+        const monthDay = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+
         await addProject('Acme Website', '', '100')
         await addTask('Design work')
-        await trackTime('Design work', 9, 11)
+        await trackTime('Design work', 9, 10)
         await completeTask('Design work')
         await newInvoice()
         await importTasks('Design work')
-        await expect(item(0, 'item-amount')).toHaveText('$200.00')
+        await expect(item(0, 'item-description')).toHaveText(`Design work (${full(date(0))})`)
+        await expect(item(0, 'item-quantity')).toHaveText('1')
+        await expect(item(0, 'item-amount')).toHaveText('$100.00')
+        for (const field of ['item-description', 'item-quantity', 'item-rate']) {
+            expect(await item(0, field).getTagName()).toBe('span')
+        }
 
+        await item(0, 'item-description').click()
+        await byTestId('add-entry').click()
+        await setInput('entry-start', `${input(date(-3))}T09:00`)
+        await setInput('entry-end', `${input(date(-3))}T10:30`)
+        await byTestId('entry-save').click()
+        await expect($$('[data-testid="entry-row"]')).toBeElementsArrayOfSize(2)
+        await byTestId('detail-title').click()
+        await browser.keys([process.platform === 'darwin' ? 'Meta' : 'Control', 'a'])
+        await browser.keys('Homepage design')
+        await browser.keys('Enter')
+
+        await expect(tab('INV-0001')).toHaveAttribute('data-active', 'true')
+        const range = new RegExp(`^Homepage design \\(${monthDay(date(-3))}(, \\d{4})? – .+, \\d{4}\\)$`)
+        await expect(item(0, 'item-description')).toHaveText(expect.stringMatching(range))
+        await expect(item(0, 'item-quantity')).toHaveText('2.5')
+        await expect(byTestId('invoice-total')).toHaveText('$250.00')
+
+        await $$('[data-testid="entry-row"]')[1].moveTo()
+        await $$('[data-testid="entry-row"]')[1].$('[data-testid="entry-delete"]').click()
+        await expect($$('[data-testid="entry-row"]')).toBeElementsArrayOfSize(1)
+
+        await expect(item(0, 'item-description')).toHaveText(`Homepage design (${full(date(0))})`)
+        await expect(item(0, 'item-quantity')).toHaveText('1')
+        await expect(byTestId('invoice-total')).toHaveText('$100.00')
+    })
+
+    it('truncates a long line item description', async () => {
+        const title = 'Rebuild the checkout flow '.repeat(20).trim()
+        await addTask(title)
+        await trackTime(title, 9, 10)
+        await completeTask(title)
+        await newInvoice()
+        await importTasks(title)
+
+        const description = item(0, 'item-description')
+        expect(await description.getProperty('scrollWidth')).toBeGreaterThan(await description.getProperty('clientWidth') as number)
+        expect((await item(0, 'item-amount').getLocation()).x + (await item(0, 'item-amount').getSize()).width)
+            .toBeLessThanOrEqual((await byTestId('invoice-editor').getLocation()).x + (await byTestId('invoice-editor').getSize()).width)
+        await expect(description).toHaveAttribute('title', expect.stringContaining(title))
+    })
+
+    it('edits line items', async () => {
+        await newInvoice()
+        await byTestId('add-item').click()
         await setField(item(0, 'item-description'), 'Homepage design')
         await setField(item(0, 'item-quantity'), '3.25')
         await setField(item(0, 'item-rate'), '$1,200.50')
@@ -426,7 +491,7 @@ describe('Invoices', () => {
         await byTestId('task-delete-confirm').click()
 
         await tab('INV-0001').click()
-        await expect(item(0, 'item-description')).toHaveValue(expect.stringContaining('Deleted later'))
+        await expect(item(0, 'item-description')).toHaveText(expect.stringContaining('Deleted later'))
         await expect(item(0, 'item-task')).toBeDisabled()
     })
 

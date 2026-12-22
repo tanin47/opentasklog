@@ -13,7 +13,7 @@
   const parsedQuantity = $derived(Number(quantity.trim() === '' ? NaN : quantity))
   const parsedRateMicros = $derived(parseMoney(rate))
   const amount = $derived(
-    Number.isFinite(parsedQuantity) && Number.isFinite(parsedRateMicros) ? lineAmountMicros(parsedQuantity, parsedRateMicros) : null,
+    item.taskId ? lineAmountMicros(item.quantity, item.unitPriceMicros) : Number.isFinite(parsedQuantity) && Number.isFinite(parsedRateMicros) ? lineAmountMicros(parsedQuantity, parsedRateMicros) : null,
   )
   const task = $derived(app.tasks.find((t) => t.id === item.taskId) ?? null)
   const otherInvoices = $derived(task?.invoices.filter((i) => i.id !== item.invoiceId) ?? [])
@@ -41,40 +41,55 @@
     if (parsedRateMicros !== item.unitPriceMicros) app.updateInvoiceItem(item.id, { unitPriceMicros: parsedRateMicros })
   }
 
+  const locked = 'Comes from the task. Click to edit the task and its time.'
   const field = 'bg-transparent px-1.5 py-0.5 border border-transparent hover:border-base-content/15 focus:border-base-content/30 focus:bg-base-100 outline-none'
 
   const blurOnEnter = (e: KeyboardEvent) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()
 </script>
 
-<tr class="group text-[13px]" data-testid="invoice-item">
-  <td class="w-full">
-    <div class="flex items-center gap-1">
+<tr
+  class={['group text-[13px]', task && 'cursor-pointer hover:bg-base-200', task && app.selectedTaskId === task.id && 'bg-base-200']}
+  data-testid="invoice-item"
+  onclick={task ? () => app.select(task) : undefined}
+>
+  <td class="w-full max-w-0">
+    <div class="flex items-center gap-0.5">
       {#if item.taskId}
         <button
-          class="btn btn-ghost btn-xs btn-square shrink-0 opacity-50 hover:opacity-100"
+          class="inline-flex shrink-0 opacity-50 hover:opacity-100 cursor-pointer disabled:opacity-30 disabled:cursor-default"
           title={task ? `Open task: ${task.title}` : 'Imported from a deleted task'}
           disabled={!task}
           data-testid="item-task"
-          onclick={() => task && app.revealTask(task.id)}
+          onclick={(e) => {
+            e.stopPropagation()
+            if (task) app.select(task)
+          }}
         >
           <i class="ph ph-check-square text-base"></i>
         </button>
       {/if}
-      <input
-        class="{field} w-full min-w-0"
-        placeholder="Description"
-        bind:value={description}
-        data-testid="item-description"
-        onchange={saveDescription}
-        onkeydown={blurOnEnter}
-      />
+      {#if item.taskId}
+        <span class="px-1.5 py-0.5 border border-transparent w-full min-w-0 truncate" title={`${item.description}\n${locked}`} data-testid="item-description">{item.description}</span>
+      {:else}
+        <input
+          class="{field} w-full min-w-0"
+          placeholder="Description"
+          bind:value={description}
+          data-testid="item-description"
+          onchange={saveDescription}
+          onkeydown={blurOnEnter}
+        />
+      {/if}
     </div>
     {#if otherInvoices.length}
-      <div class="flex flex-wrap items-center gap-x-1 pl-8.5 text-xs text-warning/80" data-testid="item-other-invoices">
+      <div class="flex flex-wrap items-center gap-x-1 pl-6 text-xs text-warning/80" data-testid="item-other-invoices">
         <i class="ph ph-warning"></i>Also on
         {#each otherInvoices as invoice, i (invoice.id)}
           <span
-            ><button class="hover:underline" data-testid="item-other-invoice" onclick={() => app.show({ kind: 'invoice', invoiceId: invoice.id })}
+            ><button class="hover:underline" data-testid="item-other-invoice" onclick={(e) => {
+              e.stopPropagation()
+              app.show({ kind: 'invoice', invoiceId: invoice.id })
+            }}
               >{invoice.number}</button
             >{i < otherInvoices.length - 1 ? ',' : ''}</span
           >
@@ -83,20 +98,30 @@
     {/if}
   </td>
   <td>
-    <input
-      class="{field} w-20 text-right tabular-nums"
-      inputmode="decimal"
-      bind:value={quantity}
-      data-testid="item-quantity"
-      onchange={saveQuantity}
-      onkeydown={blurOnEnter}
-    />
+    {#if item.taskId}
+      <span class="block px-1.5 py-0.5 border border-transparent w-20 text-right tabular-nums" title={locked} data-testid="item-quantity">{formatQuantity(item.quantity)}</span>
+    {:else}
+      <input
+        class="{field} w-20 text-right tabular-nums"
+        inputmode="decimal"
+        bind:value={quantity}
+        data-testid="item-quantity"
+        onchange={saveQuantity}
+        onkeydown={blurOnEnter}
+      />
+    {/if}
   </td>
   <td>
-    <label class={[field, 'flex items-center gap-0.5 w-28 tabular-nums focus-within:border-base-content/30 focus-within:bg-base-100']}>
-      <span class="opacity-50">$</span>
-      <input class="text-right w-full min-w-0 bg-transparent outline-none" inputmode="decimal" bind:value={rate} data-testid="item-rate" onchange={saveRate} onkeydown={blurOnEnter} />
-    </label>
+    {#if item.taskId}
+      <span class="flex items-center gap-0.5 px-1.5 py-0.5 border border-transparent w-28 tabular-nums" title={locked}>
+        <span class="opacity-50">$</span><span class="text-right w-full" data-testid="item-rate">{formatPlainMoney(item.unitPriceMicros)}</span>
+      </span>
+    {:else}
+      <label class={[field, 'flex items-center gap-0.5 w-28 tabular-nums focus-within:border-base-content/30 focus-within:bg-base-100']}>
+        <span class="opacity-50">$</span>
+        <input class="text-right w-full min-w-0 bg-transparent outline-none" inputmode="decimal" bind:value={rate} data-testid="item-rate" onchange={saveRate} onkeydown={blurOnEnter} />
+      </label>
+    {/if}
   </td>
   <td class="text-right tabular-nums whitespace-nowrap" data-testid="item-amount">{amount === null ? '—' : formatMoney(amount)}</td>
   <td class="w-0">
@@ -104,7 +129,10 @@
       class="btn btn-ghost btn-xs btn-square opacity-0 group-hover:opacity-70 text-error"
       title="Remove line"
       data-testid="item-delete"
-      onclick={() => app.deleteInvoiceItem(item.id)}
+      onclick={(e) => {
+        e.stopPropagation()
+        app.deleteInvoiceItem(item.id)
+      }}
     >
       <i class="ph ph-trash text-base"></i>
     </button>
