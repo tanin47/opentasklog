@@ -22,8 +22,8 @@ import type {
   TaskPatch,
   TimeEntry,
 } from '../shared/types'
+import { formatDateSpan } from '../shared/format'
 import { transaction } from './database'
-import { formatDateSpan } from './format'
 import { addDays, daysBetween, localDate, nextOccurrence, parseRepeat, storeRepeat, type StoredRepeatRule } from './repeat'
 import { uuidv7 } from './uuid'
 
@@ -77,6 +77,41 @@ export function createApi(db: DatabaseSync) {
       at,
     )
 
+  const runningTaskIds = () =>
+    all<{ taskId: string }>('SELECT task_id AS taskId FROM time_entries WHERE ended_at IS NULL AND deleted_at IS NULL').map((e) => e.taskId)
+
+  const entryTaskIds = (id: string) => all<{ taskId: string }>('SELECT task_id AS taskId FROM time_entries WHERE id = ?', id).map((e) => e.taskId)
+
+  const taskItem = (taskId: string) => {
+    const task = get<{ title: string; trackedMs: number; firstStart: number | null; lastEnd: number | null }>(
+      `SELECT t.title, COALESCE(SUM(e.ended_at - e.started_at), 0) AS trackedMs, MIN(e.started_at) AS firstStart, MAX(e.ended_at) AS lastEnd
+       FROM tasks t LEFT JOIN time_entries e ON e.task_id = t.id AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL
+       WHERE t.id = ? GROUP BY t.id`,
+      taskId,
+    )
+    if (!task) return null
+    const span = task.firstStart !== null && task.lastEnd !== null ? formatDateSpan(task.firstStart, task.lastEnd) : null
+    return { description: span ? `${task.title} (${span})` : task.title, quantity: Math.round(task.trackedMs / 36000) / 100 }
+  }
+
+  const syncItems = (taskIds: string[]) => {
+    const now = Date.now()
+    for (const taskId of new Set(taskIds)) {
+      const item = taskItem(taskId)
+      if (!item) continue
+      run(
+        `UPDATE invoice_items SET description = ?, quantity = ?, updated_at = ?
+         WHERE task_id = ? AND deleted_at IS NULL AND (description != ? OR quantity != ?)`,
+        item.description, item.quantity, now, taskId, item.description, item.quantity,
+      )
+    }
+  }
+
+  const syncingItems = (taskIds: string[], change: () => void) => {
+    change()
+    syncItems(taskIds)
+  }
+
   const validateProject = (input: ProjectInput) => {
     if (input.hourlyRateCents !== null && (!Number.isInteger(input.hourlyRateCents) || input.hourlyRateCents < 0)) {
       throw new Error('Hourly rate must be a positive amount')
@@ -129,7 +164,9 @@ export function createApi(db: DatabaseSync) {
            COALESCE((
              SELECT SUM(e.ended_at - e.started_at) FROM time_entries e
              WHERE e.task_id = t.id AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL
-           ), 0) AS trackedMs
+           ), 0) AS trackedMs,
+           (SELECT MIN(e.started_at) FROM time_entries e WHERE e.task_id = t.id AND e.deleted_at IS NULL) AS trackedFrom,
+           (SELECT MAX(COALESCE(e.ended_at, e.started_at)) FROM time_entries e WHERE e.task_id = t.id AND e.deleted_at IS NULL) AS trackedTo
          FROM tasks t
          WHERE t.deleted_at IS NULL ORDER BY t.created_at DESC, t.id DESC`,
       ).map((t) => ({ ...t, repeat: parseRepeat(t.repeat), invoices: taskInvoices.get(t.id) ?? [], subtasks: checklists.subtask.get(t.id) ?? [], blockers: checklists.blocker.get(t.id) ?? [] }))
@@ -257,6 +294,7 @@ export function createApi(db: DatabaseSync) {
           )
         }
         run(`UPDATE tasks SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`, ...params, now, id)
+        if (patch.done || patch.title !== undefined) syncItems([id])
         if (patch.done && current.doneAt === null && rule && dueDate !== null) {
           const nextDue = nextOccurrence(rule, rule.from === 'due' ? dueDate : localDate(now))
           const nextStart = startDate && addDays(nextDue, -daysBetween(startDate, dueDate))
@@ -349,7 +387,7 @@ export function createApi(db: DatabaseSync) {
       const now = Date.now()
       const id = uuidv7(now)
       transaction(db, () => {
-        stopRunning(now)
+        syncingItems(runningTaskIds(), () => stopRunning(now))
         run(
           'INSERT INTO time_entries (id, task_id, started_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
           id, taskId, now, now, now,
@@ -359,7 +397,7 @@ export function createApi(db: DatabaseSync) {
     },
 
     stopTimer(): void {
-      stopRunning(Date.now())
+      transaction(db, () => syncingItems(runningTaskIds(), () => stopRunning(Date.now())))
     },
 
     listEntries(taskId: string): TimeEntry[] {
@@ -375,16 +413,20 @@ export function createApi(db: DatabaseSync) {
       validateRange(startedAt, endedAt)
       const now = Date.now()
       const id = uuidv7(now)
-      run(
-        'INSERT INTO time_entries (id, task_id, started_at, ended_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-        id, taskId, startedAt, endedAt, now, now,
+      transaction(db, () =>
+        syncingItems([taskId], () =>
+          run(
+            'INSERT INTO time_entries (id, task_id, started_at, ended_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+            id, taskId, startedAt, endedAt, now, now,
+          ),
+        ),
       )
       return id
     },
 
     updateEntry(id: string, startedAt: number, endedAt: number | null): void {
-      const entry = get<{ endedAt: number | null }>(
-        'SELECT ended_at AS endedAt FROM time_entries WHERE id = ? AND deleted_at IS NULL',
+      const entry = get<{ taskId: string; endedAt: number | null }>(
+        'SELECT task_id AS taskId, ended_at AS endedAt FROM time_entries WHERE id = ? AND deleted_at IS NULL',
         id,
       )
       if (!entry) throw new Error('Time entry not found')
@@ -395,7 +437,11 @@ export function createApi(db: DatabaseSync) {
       } else {
         validateRange(startedAt, endedAt)
       }
-      run('UPDATE time_entries SET started_at = ?, ended_at = ?, updated_at = ? WHERE id = ?', startedAt, endedAt, now, id)
+      transaction(db, () =>
+        syncingItems([entry.taskId], () =>
+          run('UPDATE time_entries SET started_at = ?, ended_at = ?, updated_at = ? WHERE id = ?', startedAt, endedAt, now, id),
+        ),
+      )
     },
 
     createInvoice(issueDate: string, dueDate: string | null): string {
@@ -508,26 +554,20 @@ export function createApi(db: DatabaseSync) {
       requireInvoice(invoiceId)
       transaction(db, () => {
         for (const taskId of taskIds) {
-          const task = get<{ title: string; doneAt: number | null; trackedMs: number; rate: number | null; firstStart: number | null; lastEnd: number | null }>(
-            `SELECT t.title, t.done_at AS doneAt, p.hourly_rate_cents AS rate,
-               COALESCE(SUM(e.ended_at - e.started_at), 0) AS trackedMs,
-               MIN(e.started_at) AS firstStart, MAX(e.ended_at) AS lastEnd
+          const task = get<{ title: string; doneAt: number | null; rate: number | null }>(
+            `SELECT t.title, t.done_at AS doneAt, p.hourly_rate_cents AS rate
              FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
-             LEFT JOIN time_entries e ON e.task_id = t.id AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL
-             WHERE t.id = ? AND t.deleted_at IS NULL GROUP BY t.id`,
+             WHERE t.id = ? AND t.deleted_at IS NULL`,
             taskId,
           )
           if (!task) throw new Error('Task not found')
           if (task.doneAt === null) throw new Error(`"${task.title}" isn't completed`)
-          const description =
-            task.firstStart !== null && task.lastEnd !== null
-              ? `${task.title} (${formatDateSpan(task.firstStart, task.lastEnd)})`
-              : task.title
+          const { description, quantity } = taskItem(taskId)!
           const now = Date.now()
           run(
             `INSERT INTO invoice_items (id, invoice_id, task_id, description, quantity, unit_price_micros, position, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            uuidv7(now), invoiceId, taskId, description, Math.round(task.trackedMs / 36000) / 100, (task.rate ?? 0) * 10000,
+            uuidv7(now), invoiceId, taskId, description, quantity, (task.rate ?? 0) * 10000,
             nextItemPosition(invoiceId), now, now,
           )
         }
@@ -546,7 +586,9 @@ export function createApi(db: DatabaseSync) {
     },
 
     updateInvoiceItem(id: string, patch: InvoiceItemPatch): void {
-      if (!get('SELECT id FROM invoice_items WHERE id = ? AND deleted_at IS NULL', id)) throw new Error('Line item not found')
+      const item = get<{ taskId: string | null }>('SELECT task_id AS taskId FROM invoice_items WHERE id = ? AND deleted_at IS NULL', id)
+      if (!item) throw new Error('Line item not found')
+      if (item.taskId !== null) throw new Error("A line item from a task can't be edited")
       const sets: string[] = []
       const params: SQLInputValue[] = []
       if (patch.description !== undefined) {
@@ -581,12 +623,16 @@ export function createApi(db: DatabaseSync) {
 
     stopEntryAt(id: string, at: number): void {
       const now = Date.now()
-      const changed = run(
-        `UPDATE time_entries SET ended_at = MIN(MAX(started_at, ?), ?), updated_at = ?
-         WHERE id = ? AND ended_at IS NULL AND deleted_at IS NULL`,
-        at, now, now, id,
+      transaction(db, () =>
+        syncingItems(entryTaskIds(id), () => {
+          const changed = run(
+            `UPDATE time_entries SET ended_at = MIN(MAX(started_at, ?), ?), updated_at = ?
+             WHERE id = ? AND ended_at IS NULL AND deleted_at IS NULL`,
+            at, now, now, id,
+          )
+          if (changed.changes === 0) throw new Error('That timer is no longer running')
+        }),
       )
-      if (changed.changes === 0) throw new Error('That timer is no longer running')
     },
 
     splitEntry(id: string, at: number): void {
@@ -597,7 +643,9 @@ export function createApi(db: DatabaseSync) {
       if (!entry) throw new Error('That timer is no longer running')
       const now = Date.now()
       transaction(db, () => {
-        run('UPDATE time_entries SET ended_at = MIN(MAX(started_at, ?), ?), updated_at = ? WHERE id = ?', at, now, now, id)
+        syncingItems([entry.taskId], () =>
+          run('UPDATE time_entries SET ended_at = MIN(MAX(started_at, ?), ?), updated_at = ? WHERE id = ?', at, now, now, id),
+        )
         run(
           'INSERT INTO time_entries (id, task_id, started_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
           uuidv7(now), entry.taskId, now, now, now,
@@ -607,9 +655,13 @@ export function createApi(db: DatabaseSync) {
 
     deleteEntry(id: string): void {
       const now = Date.now()
-      run(
-        'UPDATE time_entries SET ended_at = COALESCE(ended_at, MAX(started_at, ?)), deleted_at = ?, updated_at = ? WHERE id = ?',
-        now, now, now, id,
+      transaction(db, () =>
+        syncingItems(entryTaskIds(id), () =>
+          run(
+            'UPDATE time_entries SET ended_at = COALESCE(ended_at, MAX(started_at, ?)), deleted_at = ?, updated_at = ? WHERE id = ?',
+            now, now, now, id,
+          ),
+        ),
       )
     },
   }

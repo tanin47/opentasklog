@@ -22,6 +22,8 @@ export interface Task {
   blockers: ChecklistItem[]
   createdAt: number
   trackedMs: number
+  trackedFrom: number | null
+  trackedTo: number | null
 }
 
 export type ChecklistKind = 'subtask' | 'blocker'

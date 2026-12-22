@@ -364,13 +364,6 @@ class AppState {
     } catch {}
   }
 
-  revealTask(taskId: string) {
-    const task = this.tasks.find((t) => t.id === taskId)
-    if (!task) return
-    this.show(task.projectId ? { kind: 'project', projectId: task.projectId } : { kind: 'inbox' })
-    this.selectedTaskId = task.id
-  }
-
   select(task: Task | null) {
     this.selectedTaskId = task?.id ?? null
   }
