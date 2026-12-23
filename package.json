@@ -1,6 +1,6 @@
 {
   "name": "opentasklog",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Free, open-source, offline-first time tracker and invoicing desktop app for consultants. Sync via your own cloud and invoice through Mercury, FreshBooks, QuickBooks Online, Xero, Zoho Invoice, Wave, and more.",
   "keywords": [
     "time-tracking",
