@@ -9,6 +9,7 @@ export interface StoredSettings {
   backup?: { folder: string; bookmark?: string }
   notificationsExplained?: boolean
   dockTimer?: boolean
+  meetingAlertMinutes?: number | null
 }
 
 export interface SettingsStore {

@@ -1,4 +1,4 @@
-import type { AwayPrompt } from '../shared/types'
+import type { AwayPrompt, MeetingAlert } from '../shared/types'
 import type { Handlers } from '../main/monitor'
 
 declare global {
@@ -8,6 +8,8 @@ declare global {
       pathForFile(file: File): string
       call(method: string, ...args: unknown[]): Promise<unknown>
       onAway(callback: (prompt: AwayPrompt | null) => void): void
+      onMeetingAlerts(callback: (alerts: MeetingAlert[]) => void): void
+      onOpenTask(callback: (taskId: string) => void): void
       titleBar(action: 'minimize' | 'toggle-maximize' | 'close' | 'check-for-updates'): Promise<void>
       titleBar(action: 'is-maximized'): Promise<boolean>
       titleBar(action: 'version'): Promise<string>

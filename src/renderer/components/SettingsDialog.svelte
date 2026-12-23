@@ -9,7 +9,7 @@
   import GeneralSettings from './GeneralSettings.svelte'
 
   const tabs = [
-    ...(window.opentasklog.platform === 'darwin' ? [{ id: 'general', name: 'General', icon: 'ph-gear-six' }] : []),
+    { id: 'general', name: 'General', icon: 'ph-gear-six' },
     { id: 'backup', name: 'Backup', icon: 'ph-cloud-arrow-up' },
     { id: 'invoicing', name: 'Invoicing', icon: 'ph-receipt' },
     { id: 'appearance', name: 'Appearance', icon: 'ph-palette' },

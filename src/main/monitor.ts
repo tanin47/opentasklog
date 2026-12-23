@@ -3,6 +3,7 @@ import type { Api } from './api'
 import type { AttachmentHandlers } from './attachments'
 import type { BackupHandlers } from './backup'
 import type { Integrations } from './integrations'
+import type { MeetingAlertHandlers } from './meetingAlerts'
 
 export const AWAY_THRESHOLD_MS = 10 * 60 * 1000
 export const REMINDER_INTERVAL_MS = 4 * 60 * 60 * 1000
@@ -32,7 +33,8 @@ export type Handlers = Omit<Api, 'recordInvoiceSend'> &
   BackupHandlers &
   AttachmentHandlers &
   Pick<Monitor, 'getAway' | 'resolveAway'> &
-  NotificationHandlers & { exportInvoicePdf(invoiceId: string): Promise<string | null> }
+  NotificationHandlers &
+  MeetingAlertHandlers & { exportInvoicePdf(invoiceId: string): Promise<string | null> }
 
 export interface NotificationHandlers {
   getDockTimer(): Promise<DockTimerStatus>
