@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('opentasklog', {
   onAway: (callback: (prompt: unknown) => void) => ipcRenderer.on('away', (_event, prompt) => callback(prompt)),
   onMeetingAlerts: (callback: (alerts: unknown) => void) => ipcRenderer.on('meeting-alerts', (_event, alerts) => callback(alerts)),
   onOpenTask: (callback: (taskId: string) => void) => ipcRenderer.on('open-task', (_event, taskId) => callback(taskId)),
+  startupError: (action: string) => ipcRenderer.invoke('startup-error', action),
   titleBar: (action: string) => ipcRenderer.invoke('title-bar', action),
   onMaximized: (callback: (maximized: boolean) => void) => ipcRenderer.on('maximized', (_event, maximized) => callback(maximized)),
 })

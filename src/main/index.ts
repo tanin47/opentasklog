@@ -16,7 +16,8 @@ import { fakeNotificationCenter, loadNotificationCenter } from './notifications'
 import { badgesAllowed } from '../shared/format'
 import type { DockTimerStatus, MeetingAlert } from '../shared/types'
 import { createMonitor, type Handlers, type MonitorHost, type NotificationHandlers } from './monitor'
-import { startSentry } from './sentry'
+import { captureError, startSentry } from './sentry'
+import { showStartupError } from './startupError'
 import { checkForUpdatesNow, handleSquirrelEvent, startAutoUpdater } from './updater'
 
 declare const MAIN_WINDOW_WEBPACK_ENTRY: string
@@ -102,12 +103,13 @@ function createFakeMercury() {
   }
 }
 
+const testing = process.argv.includes('--db=:memory:')
 const squirrelEvent = handleSquirrelEvent()
-if (!squirrelEvent && !process.argv.includes('--db=:memory:')) startSentry()
+if (!squirrelEvent && !testing) startSentry()
 protocol.registerSchemesAsPrivileged([{ scheme: ATTACHMENT_SCHEME, privileges: { standard: true, secure: true, stream: true } }])
 
 const trackedEvents: TrackedEvent[] = []
-const track: Track = process.argv.includes('--db=:memory:')
+const track: Track = testing
   ? (event, props) => void trackedEvents.push({ event, props })
   : startAnalytics(!squirrelEvent)
 
@@ -115,13 +117,10 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-app.whenReady().then(async () => {
-  if (squirrelEvent) return
-
+async function start() {
   const dbArg = process.argv.find((arg) => arg.startsWith('--db='))
   if (!dbArg) migrateLegacyUserData(app.getPath('appData'), app.getPath('userData'))
   const dbPath = dbArg ? dbArg.slice('--db='.length) : path.join(app.getPath('userData'), 'opentasklog.sqlite')
-  const testing = dbPath === ':memory:'
   const db = await openDatabase(dbPath, !app.isPackaged)
   const api = createApi(db)
   const notifications: { title: string; body: string }[] = []
@@ -438,6 +437,10 @@ app.whenReady().then(async () => {
         mercury: fakeMercury,
         events: trackedEvents,
         titleBar: testTitleBar,
+        failStartup(message: string) {
+          const hooks = (globalThis as unknown as { opentasklogTest: object }).opentasklogTest
+          Object.assign(hooks, { startupError: showStartupError(new Error(message), MAIN_WINDOW_WEBPACK_ENTRY, MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY, true) })
+        },
         reset: () => {
           testTitleBar.updateChecks = 0
           testSettings.clear()
@@ -491,4 +494,14 @@ app.whenReady().then(async () => {
   app.on('activate', () => {
     if (appWindows().length === 0) createWindow()
   })
+}
+
+app.whenReady().then(async () => {
+  if (squirrelEvent) return
+  try {
+    await start()
+  } catch (error) {
+    captureError(error)
+    showStartupError(error, MAIN_WINDOW_WEBPACK_ENTRY, MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY, testing)
+  }
 })

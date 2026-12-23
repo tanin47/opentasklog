@@ -278,3 +278,9 @@ export interface DockTimerStatus {
   enabled: boolean
   permission: NotificationPermission | null
 }
+
+export interface StartupError {
+  message: string
+  details: string
+  dataFolder: string
+}

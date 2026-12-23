@@ -57,3 +57,7 @@ export function startSentry() {
     beforeSend: maskEvent,
   })
 }
+
+export function captureError(error: unknown) {
+  Sentry.captureException(error)
+}
