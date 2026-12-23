@@ -144,7 +144,7 @@ class AppState {
   integrations = $state<IntegrationSettings | null>(null)
   settingsOpen = $state(false)
   aboutOpen = $state(false)
-  settingsTab = $state<'general' | 'backup' | 'invoicing' | 'appearance'>(window.opentasklog.platform === 'darwin' ? 'general' : 'backup')
+  settingsTab = $state<'general' | 'backup' | 'invoicing' | 'appearance'>('general')
   setupRequired = $state<InvoiceProvider | null>(null)
   explainNotifications = $state<NotificationPermission | null>(null)
   sendingInvoice = $state<{ invoiceId: string; provider: InvoiceProvider } | null>(null)
@@ -153,6 +153,7 @@ class AppState {
 
   constructor() {
     window.opentasklog.onAway((prompt) => (this.away = prompt))
+    window.opentasklog.onOpenTask((taskId) => void this.openTask(taskId))
     void api.getAway().then((prompt) => (this.away = prompt))
     void this.loadIntegrations()
     setInterval(() => {
@@ -378,6 +379,12 @@ class AppState {
     try {
       localStorage.setItem(TABS_KEY, JSON.stringify({ tabs, active: this.activeTab }))
     } catch {}
+  }
+
+  async openTask(taskId: string) {
+    this.show({ kind: 'calendar' })
+    await this.refresh()
+    this.selectedTaskId = taskId
   }
 
   select(task: Task | null) {

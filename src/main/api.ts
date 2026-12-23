@@ -20,6 +20,7 @@ import type {
   MeetingInput,
   MeetingTime,
   RunningEntry,
+  MeetingAlert,
   Task,
   TaskKind,
   TaskPatch,
@@ -497,6 +498,19 @@ export function createApi(db: DatabaseSync) {
          WHERE e.deleted_at IS NULL AND e.started_at < ? AND COALESCE(e.ended_at, ?) > ?
          ORDER BY e.started_at, e.id`,
         to, Date.now(), from,
+      )
+    },
+
+    listMeetingsStarting(from: number, to: number, now: number): MeetingAlert[] {
+      return all<MeetingAlert>(
+        `SELECT t.id AS taskId, e.id AS entryId, t.title, p.name AS projectName, p.color AS projectColor,
+                e.started_at AS startedAt, e.ended_at AS endedAt
+         FROM time_entries e
+         JOIN tasks t ON t.id = e.task_id AND t.deleted_at IS NULL AND t.kind = 'meeting' AND t.done_at IS NULL
+         LEFT JOIN projects p ON p.id = t.project_id AND p.deleted_at IS NULL
+         WHERE e.deleted_at IS NULL AND e.started_at > ? AND e.started_at <= ? AND e.ended_at > ?
+         ORDER BY e.started_at, e.id`,
+        from, to, now,
       )
     },
 

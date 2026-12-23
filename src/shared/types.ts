@@ -246,6 +246,16 @@ export interface TaskPatch {
   repeat?: RepeatRule | null
 }
 
+export interface MeetingAlert {
+  taskId: string
+  entryId: string
+  title: string
+  projectName: string | null
+  projectColor: string | null
+  startedAt: number
+  endedAt: number
+}
+
 export type AwayReason = 'idle' | 'asleep' | 'locked'
 
 export interface AwayPrompt {

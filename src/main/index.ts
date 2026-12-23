@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { Readable } from 'node:stream'
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, protocol, screen, shell } from 'electron'
 import { startAnalytics, type Track, type TrackedEvent, trackHandlers } from './analytics'
 import { createApi } from './api'
 import { ATTACHMENT_SCHEME, createAttachments } from './attachments'
@@ -11,9 +11,10 @@ import { openDatabase } from './database'
 import { migrateLegacyUserData } from './legacy'
 import { createIntegrations, memorySettingsStore, openFileSettingsStore } from './integrations'
 import { renderInvoicePdf } from './invoicePdf'
+import { ALERT_MINUTE_OPTIONS, createMeetingAlerts, DEFAULT_ALERT_MINUTES, type MeetingAlertHandlers } from './meetingAlerts'
 import { fakeNotificationCenter, loadNotificationCenter } from './notifications'
 import { badgesAllowed } from '../shared/format'
-import type { DockTimerStatus } from '../shared/types'
+import type { DockTimerStatus, MeetingAlert } from '../shared/types'
 import { createMonitor, type Handlers, type MonitorHost, type NotificationHandlers } from './monitor'
 import { startSentry } from './sentry'
 import { checkForUpdatesNow, handleSquirrelEvent, startAutoUpdater } from './updater'
@@ -22,6 +23,10 @@ declare const MAIN_WINDOW_WEBPACK_ENTRY: string
 declare const MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY: string
 
 const POLL_INTERVAL_MS = 15 * 1000
+const ALERT_INTERVAL_MS = 5 * 1000
+
+const overlays = new Set<BrowserWindow>()
+const appWindows = () => BrowserWindow.getAllWindows().filter((w) => !overlays.has(w))
 
 const createWindow = () => {
   const win = new BrowserWindow({
@@ -49,7 +54,7 @@ const createWindow = () => {
 }
 
 const focusWindow = () => {
-  const win = BrowserWindow.getAllWindows()[0] ?? createWindow()
+  const win = appWindows()[0] ?? createWindow()
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
@@ -133,8 +138,8 @@ app.whenReady().then(async () => {
       notification.on('click', focusWindow)
       notification.show()
     },
-    sendAway: (prompt) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('away', prompt)),
-    isFocused: () => BrowserWindow.getFocusedWindow() !== null,
+    sendAway: (prompt) => appWindows().forEach((w) => w.webContents.send('away', prompt)),
+    isFocused: () => appWindows().some((w) => w.isFocused()),
   }
   const monitor = createMonitor(api, host)
   const testPdf = { path: '' }
@@ -144,7 +149,7 @@ app.whenReady().then(async () => {
   const integrations = createIntegrations(api, settingsStore, testing ? fakeMercury.fetch : fetch)
 
   const testBackup = { folder: '', file: '', exportPath: '', opened: [] as string[] }
-  const dialogWindow = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  const dialogWindow = () => appWindows().find((w) => w.isFocused()) ?? appWindows()[0]
 
   const attachmentsArg = process.argv.find((arg) => arg.startsWith('--attachments='))
   const testAttachments = { savePath: '', opened: [] as string[] }
@@ -239,6 +244,85 @@ app.whenReady().then(async () => {
   const requestPermission = () => notificationCenter?.requestAuthorization().catch(() => null)
   monitor.setBadgeEnabled(dockTimerEnabled())
 
+  const alertMinutes = () => {
+    const minutes = settingsStore.read().meetingAlertMinutes
+    return minutes === undefined ? DEFAULT_ALERT_MINUTES : minutes
+  }
+  const showOverlays = (alerts: MeetingAlert[]) => {
+    if (overlays.size > 0) {
+      overlays.forEach((w) => w.webContents.send('meeting-alerts', alerts))
+      return
+    }
+    const primary = screen.getPrimaryDisplay().id
+    for (const display of screen.getAllDisplays()) {
+      const win = new BrowserWindow({
+        ...display.bounds,
+        show: false,
+        frame: false,
+        transparent: true,
+        backgroundColor: '#00000000',
+        hasShadow: false,
+        resizable: false,
+        movable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        skipTaskbar: true,
+        alwaysOnTop: true,
+        webPreferences: { preload: MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY },
+      })
+      overlays.add(win)
+      win.setAlwaysOnTop(true, 'screen-saver')
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+      win.on('closed', () => {
+        if (!overlays.delete(win)) return
+        meetingAlerts.dismiss()
+      })
+      win.once('ready-to-show', () => {
+        win.showInactive()
+        if (display.id === primary) win.focus()
+      })
+      win.loadURL(`${MAIN_WINDOW_WEBPACK_ENTRY}#meeting-alert`)
+    }
+  }
+  const closeOverlays = () => {
+    const windows = [...overlays]
+    overlays.clear()
+    windows.forEach((w) => w.destroy())
+  }
+  const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const notifyMeeting = (alert: MeetingAlert) => {
+    const body = `${clock(alert.startedAt)} – ${clock(alert.endedAt)}${alert.projectName ? ` · ${alert.projectName}` : ''}`
+    if (testing) {
+      notifications.push({ title: alert.title, body })
+      return
+    }
+    if (process.platform === 'darwin' || !Notification.isSupported()) return
+    const notification = new Notification({ title: alert.title, body })
+    notification.on('click', () => meetingAlertHandlers.openMeetingFromAlert(alert.taskId))
+    notification.show()
+  }
+  const meetingAlerts = createMeetingAlerts(api, {
+    update: (alerts) => (alerts.length > 0 ? showOverlays(alerts) : closeOverlays()),
+    notify: notifyMeeting,
+  }, alertMinutes)
+  const meetingAlertHandlers: MeetingAlertHandlers = {
+    getMeetingAlerts: () => meetingAlerts.get(),
+    dismissMeetingAlerts: () => meetingAlerts.dismiss(),
+    openMeetingFromAlert(taskId) {
+      meetingAlerts.dismiss()
+      focusWindow()
+      appWindows()[0]?.webContents.send('open-task', taskId)
+    },
+    getMeetingAlertMinutes: alertMinutes,
+    setMeetingAlertMinutes(minutes) {
+      if (minutes !== null && !ALERT_MINUTE_OPTIONS.includes(minutes)) throw new Error('Unknown alert time')
+      settingsStore.write({ ...settingsStore.read(), meetingAlertMinutes: minutes })
+      meetingAlerts.tick()
+      return alertMinutes()
+    },
+  }
+
   const notificationHandlers: NotificationHandlers = {
     getDockTimer: dockTimerStatus,
     async setDockTimer(enabled) {
@@ -300,6 +384,7 @@ app.whenReady().then(async () => {
     getAway: () => monitor.getAway(),
     resolveAway: monitor.resolveAway,
     ...notificationHandlers,
+    ...meetingAlertHandlers,
     exportInvoicePdf,
   }
 
@@ -308,6 +393,7 @@ app.whenReady().then(async () => {
     if (!Object.hasOwn(trackedHandlers, method)) throw new Error(`Unknown API method: ${method}`)
     const result = (trackedHandlers[method as keyof typeof trackedHandlers] as (...a: unknown[]) => unknown)(...args)
     monitor.tick()
+    meetingAlerts.tick()
     return result
   })
 
@@ -341,6 +427,7 @@ app.whenReady().then(async () => {
       opentasklogTest: {
         api,
         monitor,
+        meetingAlerts,
         notifications,
         notificationCenter: fakeNotifications,
         nativeNotificationSettings: () => loadNotificationCenter()?.getSettings() ?? null,
@@ -368,6 +455,7 @@ app.whenReady().then(async () => {
           monitor.setBadgeEnabled(true)
           trackedEvents.length = 0
           monitor.reset()
+          meetingAlerts.reset()
         },
       },
     })
@@ -377,6 +465,9 @@ app.whenReady().then(async () => {
       monitor.tick()
     }, POLL_INTERVAL_MS)
     if (app.dock) setInterval(() => monitor.updateBadge(), 1000)
+    setInterval(() => meetingAlerts.tick(), ALERT_INTERVAL_MS)
+    powerMonitor.on('resume', () => meetingAlerts.tick())
+    powerMonitor.on('unlock-screen', () => meetingAlerts.tick())
     powerMonitor.on('suspend', () => monitor.markAway(Date.now(), 'asleep'))
     powerMonitor.on('lock-screen', () => monitor.markAway(Date.now(), 'locked'))
     powerMonitor.on('resume', () => monitor.markBack())
@@ -394,9 +485,10 @@ app.whenReady().then(async () => {
 
   createWindow()
   monitor.tick()
+  meetingAlerts.tick()
   track('app_started')
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (appWindows().length === 0) createWindow()
   })
 })
