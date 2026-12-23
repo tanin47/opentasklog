@@ -1,4 +1,4 @@
-import type { AwayPrompt, MeetingAlert } from '../shared/types'
+import type { AwayPrompt, MeetingAlert, StartupError } from '../shared/types'
 import type { Handlers } from '../main/monitor'
 
 declare global {
@@ -10,6 +10,8 @@ declare global {
       onAway(callback: (prompt: AwayPrompt | null) => void): void
       onMeetingAlerts(callback: (alerts: MeetingAlert[]) => void): void
       onOpenTask(callback: (taskId: string) => void): void
+      startupError(action: 'get'): Promise<StartupError>
+      startupError(action: 'copy' | 'report' | 'open-data-folder' | 'quit'): Promise<void>
       titleBar(action: 'minimize' | 'toggle-maximize' | 'close' | 'check-for-updates'): Promise<void>
       titleBar(action: 'is-maximized'): Promise<boolean>
       titleBar(action: 'version'): Promise<string>
