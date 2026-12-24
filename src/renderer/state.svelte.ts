@@ -145,7 +145,7 @@ class AppState {
   integrations = $state<IntegrationSettings | null>(null)
   settingsOpen = $state(false)
   aboutOpen = $state(false)
-  settingsTab = $state<'general' | 'backup' | 'invoicing' | 'appearance'>('general')
+  settingsTab = $state<'general' | 'backup' | 'calendar' | 'invoicing' | 'appearance'>('general')
   setupRequired = $state<InvoiceProvider | null>(null)
   explainNotifications = $state<NotificationPermission | null>(null)
   sendingInvoice = $state<{ invoiceId: string; provider: InvoiceProvider } | null>(null)
@@ -155,6 +155,7 @@ class AppState {
   constructor() {
     window.opentasklog.onAway((prompt) => (this.away = prompt))
     window.opentasklog.onOpenTask((taskId) => void this.openTask(taskId))
+    window.opentasklog.onDataChanged(() => void this.refresh())
     void api.getAway().then((prompt) => (this.away = prompt))
     void this.loadIntegrations()
     setInterval(() => {

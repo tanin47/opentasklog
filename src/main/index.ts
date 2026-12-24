@@ -9,6 +9,8 @@ import { ATTACHMENT_SCHEME, createAttachments } from './attachments'
 import { BACKUP_INTERVAL_MS, createBackups } from './backup'
 import { openDatabase } from './database'
 import { migrateLegacyUserData } from './legacy'
+import { AUTH_URL, CALENDAR_URL, REVOKE_URL, TOKEN_URL, type GoogleCalendarEntry, type GoogleEvent } from './google'
+import { createGoogleSync, GOOGLE_SYNC_INTERVAL_MS } from './googleSync'
 import { createIntegrations, memorySettingsStore, openFileSettingsStore } from './integrations'
 import { renderInvoicePdf } from './invoicePdf'
 import { ALERT_MINUTE_OPTIONS, createMeetingAlerts, DEFAULT_ALERT_MINUTES, type MeetingAlertHandlers } from './meetingAlerts'
@@ -22,6 +24,8 @@ import { checkForUpdatesNow, handleSquirrelEvent, startAutoUpdater } from './upd
 
 declare const MAIN_WINDOW_WEBPACK_ENTRY: string
 declare const MAIN_WINDOW_PRELOAD_WEBPACK_ENTRY: string
+declare const GOOGLE_CLIENT_ID: string
+declare const GOOGLE_CLIENT_SECRET: string
 
 const POLL_INTERVAL_MS = 15 * 1000
 const ALERT_INTERVAL_MS = 5 * 1000
@@ -103,6 +107,57 @@ function createFakeMercury() {
   }
 }
 
+function createFakeGoogle() {
+  const state = {
+    authUrl: '',
+    calendars: [] as GoogleCalendarEntry[],
+    events: {} as Record<string, GoogleEvent[]>,
+    revoked: [] as string[],
+    tokenError: null as string | null,
+  }
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  return {
+    state,
+    reset() {
+      state.authUrl = ''
+      state.calendars = [{ id: 'me@example.com', summary: 'me@example.com', primary: true }]
+      state.events = {}
+      state.revoked = []
+      state.tokenError = null
+    },
+    async fetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+      const url = new URL(String(input))
+      const form = new URLSearchParams(typeof init?.body === 'string' ? init.body : '')
+      if (url.href === TOKEN_URL) {
+        if (state.tokenError) return json({ error: state.tokenError }, 400)
+        if (form.get('grant_type') === 'authorization_code') {
+          return json({ access_token: 'access-1', refresh_token: `refresh-${form.get('code')}`, expires_in: 3600 })
+        }
+        return json({ access_token: 'access-2', expires_in: 3600 })
+      }
+      if (url.href.startsWith(REVOKE_URL)) {
+        state.revoked.push(form.get('token') ?? '')
+        return json({})
+      }
+      if (state.tokenError) return json({ error: { message: 'Invalid Credentials' } }, 401)
+      const path = url.href.slice(CALENDAR_URL.length).split('?')[0]
+      if (path === '/users/me/calendarList') return json({ items: state.calendars })
+      const events = /^\/calendars\/([^/]+)\/events$/.exec(path)
+      if (events) {
+        const from = Date.parse(url.searchParams.get('timeMin') ?? '')
+        const to = Date.parse(url.searchParams.get('timeMax') ?? '')
+        const items = (state.events[decodeURIComponent(events[1])] ?? []).filter((e) => {
+          const start = Date.parse(e.start?.dateTime ?? e.start?.date ?? '')
+          const end = Date.parse(e.end?.dateTime ?? e.end?.date ?? '')
+          return end > from && start < to
+        })
+        return json({ items })
+      }
+      return json({ error: { message: 'Not found' } }, 404)
+    },
+  }
+}
+
 const testing = process.argv.includes('--db=:memory:')
 const squirrelEvent = handleSquirrelEvent()
 if (!squirrelEvent && !testing) startSentry()
@@ -146,6 +201,23 @@ async function start() {
   const fakeMercury = createFakeMercury()
   const settingsStore = testing ? testSettings : await openFileSettingsStore(path.join(app.getPath('userData'), 'integrations.json'))
   const integrations = createIntegrations(api, settingsStore, testing ? fakeMercury.fetch : fetch)
+  const fakeGoogle = createFakeGoogle()
+  fakeGoogle.reset()
+  const googleClient = testing
+    ? { clientId: 'test-client', clientSecret: 'test-secret' }
+    : GOOGLE_CLIENT_ID
+      ? { clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET }
+      : null
+  const googleSync = createGoogleSync(api, settingsStore, googleClient, testing ? fakeGoogle.fetch : fetch, {
+    openExternal(url) {
+      if (testing) fakeGoogle.state.authUrl = url
+      else if (url.startsWith(AUTH_URL)) void shell.openExternal(url)
+    },
+    onSignedIn: () => {
+      if (!testing) focusWindow()
+    },
+    onChanged: () => appWindows().forEach((w) => w.webContents.send('data-changed')),
+  })
 
   const testBackup = { folder: '', file: '', exportPath: '', opened: [] as string[] }
   const dialogWindow = () => appWindows().find((w) => w.isFocused()) ?? appWindows()[0]
@@ -374,10 +446,11 @@ async function start() {
     return file
   }
 
-  const { recordInvoiceSend: _, ...publicApi } = api
+  const { recordInvoiceSend: _, syncExternalMeetings: _sync, removeUpcomingExternalMeetings: _remove, ...publicApi } = api
   const handlers: Handlers = {
     ...publicApi,
     ...integrations,
+    ...googleSync.handlers,
     ...backups.handlers,
     ...attachments.handlers,
     getAway: () => monitor.getAway(),
@@ -435,6 +508,8 @@ async function start() {
         backups,
         attachments: testAttachments,
         mercury: fakeMercury,
+        google: fakeGoogle,
+        googleSync,
         events: trackedEvents,
         titleBar: testTitleBar,
         failStartup(message: string) {
@@ -451,6 +526,7 @@ async function start() {
           testAttachments.savePath = ''
           testAttachments.opened = []
           fakeMercury.reset()
+          fakeGoogle.reset()
           db.exec('DELETE FROM attachments; DELETE FROM invoice_sends; DELETE FROM invoice_items; DELETE FROM invoices; DELETE FROM time_entries; DELETE FROM checklist_items; DELETE FROM tasks; DELETE FROM meeting_series; DELETE FROM projects;')
           notifications.length = 0
           fakeNotifications.reset()
@@ -470,6 +546,8 @@ async function start() {
     if (app.dock) setInterval(() => monitor.updateBadge(), 1000)
     setInterval(() => meetingAlerts.tick(), ALERT_INTERVAL_MS)
     setInterval(() => api.extendMeetings(), 60 * 60 * 1000)
+    setInterval(() => void googleSync.sync(), GOOGLE_SYNC_INTERVAL_MS)
+    powerMonitor.on('resume', () => void googleSync.sync())
     powerMonitor.on('resume', () => meetingAlerts.tick())
     powerMonitor.on('unlock-screen', () => meetingAlerts.tick())
     powerMonitor.on('suspend', () => monitor.markAway(Date.now(), 'asleep'))
@@ -488,6 +566,7 @@ async function start() {
   })
 
   api.extendMeetings()
+  if (!testing) void googleSync.sync()
   createWindow()
   monitor.tick()
   meetingAlerts.tick()

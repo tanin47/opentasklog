@@ -24,6 +24,8 @@ export const mainConfig: Configuration = {
   plugins: [
     new DefinePlugin({
       APTABASE_APP_KEY: JSON.stringify(process.env.APTABASE_APP_KEY ?? ''),
+      GOOGLE_CLIENT_ID: JSON.stringify(process.env.GOOGLE_CLIENT_ID ?? ''),
+      GOOGLE_CLIENT_SECRET: JSON.stringify(process.env.GOOGLE_CLIENT_SECRET ?? ''),
       SENTRY_ENVIRONMENT: JSON.stringify(process.env.SENTRY_ENVIRONMENT ?? 'development'),
     }),
     ...sentryPlugins(),

@@ -17,6 +17,8 @@ import type {
   ChecklistItem,
   ChecklistItemPatch,
   ChecklistKind,
+  ExternalMeeting,
+  ExternalSource,
   MeetingInput,
   MeetingTime,
   RepeatRule,
@@ -61,6 +63,11 @@ export function createApi(db: DatabaseSync) {
     if (!text) throw new Error(`${field} can't be empty`)
     return text
   }
+
+  const externalSource = (id: string) =>
+    get<{ source: ExternalSource | null }>('SELECT external_source AS source FROM tasks WHERE id = ?', id)?.source ?? null
+
+  const sourceName: Record<ExternalSource, string> = { google: 'Google Calendar' }
 
   const requireTask = (id: string): TaskKind => {
     const task = get<{ kind: TaskKind }>('SELECT kind FROM tasks WHERE id = ? AND deleted_at IS NULL', id)
@@ -332,6 +339,7 @@ export function createApi(db: DatabaseSync) {
         `SELECT t.id, t.kind, t.project_id AS projectId, t.title, t.notes, t.done_at AS doneAt, t.canceled_at AS canceledAt, t.start_date AS startDate, t.due_date AS dueDate, t.priority,
            CASE WHEN t.kind = 'meeting' THEN s.repeat_rule ELSE t.repeat_rule END AS repeat, s.end_date AS repeatUntil,
            CASE WHEN t.kind = 'meeting' THEN s.id ELSE t.series_id END AS seriesId, t.created_at AS createdAt,
+           t.external_source AS source, t.external_url AS externalUrl,
            COALESCE((
              SELECT SUM(e.ended_at - e.started_at) FROM time_entries e
              WHERE e.task_id = t.id AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL AND ${counted}
@@ -441,6 +449,8 @@ export function createApi(db: DatabaseSync) {
 
     repeatMeeting(taskId: string, repeat: RepeatRule | null, until: string | null): void {
       if (requireTask(taskId) !== 'meeting') throw new Error('Only a meeting can repeat this way')
+      const source = externalSource(taskId)
+      if (source) throw new Error(`This meeting repeats in ${sourceName[source]}`)
       const now = Date.now()
       transaction(db, () => {
         endSeriesBefore(taskId, now)
@@ -453,6 +463,8 @@ export function createApi(db: DatabaseSync) {
       if (kind === 'meeting') {
         if (patch.startDate !== undefined || patch.dueDate !== undefined) throw new Error("A meeting's date comes from its time")
         if (patch.repeat) throw new Error("A meeting can't repeat")
+        const source = patch.title !== undefined ? externalSource(id) : null
+        if (source) throw new Error(`This meeting's title comes from ${sourceName[source]}`)
       } else if (patch.canceled !== undefined) {
         throw new Error('Only a meeting can be canceled')
       }
@@ -641,6 +653,83 @@ export function createApi(db: DatabaseSync) {
       transaction(db, () => syncingItems(runningTaskIds(), () => stopRunning(Date.now())))
     },
 
+    syncExternalMeetings(
+      source: ExternalSource,
+      calendarId: string,
+      projectId: string | null,
+      from: number,
+      to: number,
+      meetings: ExternalMeeting[],
+    ): { added: number; updated: number; removed: number } {
+      const now = Date.now()
+      const result = { added: 0, updated: 0, removed: 0 }
+      if (projectId && !get('SELECT id FROM projects WHERE id = ? AND deleted_at IS NULL', projectId)) projectId = null
+      transaction(db, () => {
+        for (const meeting of meetings) {
+          if (!Number.isFinite(meeting.startedAt) || !(meeting.endedAt > meeting.startedAt)) continue
+          const title = meeting.title.trim() || '(No title)'
+          const existing = get<{ id: string; deletedAt: number | null; doneAt: number | null; title: string; entryId: string | null; startedAt: number; endedAt: number; url: string | null }>(
+            `SELECT t.id, t.deleted_at AS deletedAt, t.done_at AS doneAt, t.title, t.external_url AS url,
+               e.id AS entryId, e.started_at AS startedAt, e.ended_at AS endedAt
+             FROM tasks t LEFT JOIN time_entries e ON e.task_id = t.id AND e.deleted_at IS NULL
+             WHERE t.external_source = ? AND t.external_id = ?`,
+            source, meeting.externalId,
+          )
+          if (!existing) {
+            const id = uuidv7(now)
+            run(
+              `INSERT INTO tasks (id, kind, project_id, title, due_date, external_source, external_id, external_calendar, external_url, created_at, updated_at)
+               VALUES (?, 'meeting', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              id, projectId, title, localDate(meeting.startedAt), source, meeting.externalId, calendarId, meeting.url, now, now,
+            )
+            run(
+              'INSERT INTO time_entries (id, task_id, started_at, ended_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+              uuidv7(now), id, meeting.startedAt, meeting.endedAt, now, now,
+            )
+            result.added++
+            continue
+          }
+          if (existing.deletedAt !== null || existing.doneAt !== null) continue
+          if (existing.title === title && existing.startedAt === meeting.startedAt && existing.endedAt === meeting.endedAt && existing.url === meeting.url) continue
+          run(
+            'UPDATE tasks SET title = ?, due_date = ?, external_url = ?, updated_at = ? WHERE id = ?',
+            title, localDate(meeting.startedAt), meeting.url, now, existing.id,
+          )
+          if (existing.entryId) {
+            run('UPDATE time_entries SET started_at = ?, ended_at = ?, updated_at = ? WHERE id = ?', meeting.startedAt, meeting.endedAt, now, existing.entryId)
+          }
+          result.updated++
+        }
+        const kept = new Set(meetings.map((m) => m.externalId))
+        for (const { id, externalId } of all<{ id: string; externalId: string }>(
+          `SELECT DISTINCT t.id, t.external_id AS externalId FROM tasks t JOIN time_entries e ON e.task_id = t.id AND e.deleted_at IS NULL
+           WHERE t.external_source = ? AND t.external_calendar = ? AND t.deleted_at IS NULL AND t.done_at IS NULL
+             AND e.started_at >= ? AND e.started_at < ?`,
+          source, calendarId, from, to,
+        )) {
+          if (kept.has(externalId)) continue
+          softDeleteTask(id, now)
+          run('UPDATE tasks SET external_id = NULL WHERE id = ?', id)
+          result.removed++
+        }
+      })
+      return result
+    },
+
+    removeUpcomingExternalMeetings(source: ExternalSource, calendarId: string | null): void {
+      const now = Date.now()
+      transaction(db, () => {
+        for (const { id } of all<{ id: string }>(
+          `SELECT DISTINCT t.id FROM tasks t JOIN time_entries e ON e.task_id = t.id AND e.deleted_at IS NULL
+           WHERE t.external_source = ? AND (? IS NULL OR t.external_calendar = ?) AND t.deleted_at IS NULL AND t.done_at IS NULL AND e.started_at > ?`,
+          source, calendarId, calendarId, now,
+        )) {
+          softDeleteTask(id, now)
+          run('UPDATE tasks SET external_id = NULL WHERE id = ?', id)
+        }
+      })
+    },
+
     listEntries(taskId: string): TimeEntry[] {
       return all<TimeEntry>(
         `SELECT id, task_id AS taskId, started_at AS startedAt, ended_at AS endedAt FROM time_entries
@@ -691,6 +780,8 @@ export function createApi(db: DatabaseSync) {
     updateEntry(id: string, startedAt: number, endedAt: number | null): void {
       const entry = entryTask(id)
       if (!entry) throw new Error('Time entry not found')
+      const source = entry.kind === 'meeting' ? externalSource(entry.taskId) : null
+      if (source) throw new Error(`This meeting's time comes from ${sourceName[source]}`)
       const now = Date.now()
       if (endedAt === null) {
         if (entry.endedAt !== null) throw new Error('Only the running entry can have no end')

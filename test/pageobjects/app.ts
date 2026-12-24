@@ -38,7 +38,7 @@ export async function closeSettings() {
     await expect(byTestId('settings-dialog')).not.toBeDisplayed()
 }
 
-export async function openSettings(tab: 'general' | 'backup' | 'invoicing' | 'appearance') {
+export async function openSettings(tab: 'general' | 'backup' | 'calendar' | 'invoicing' | 'appearance') {
     await openDialog('open-settings', 'settings-dialog')
     await byTestId(`settings-tab-${tab}`).click()
     await expect(byTestId(`settings-tab-${tab}`)).toHaveElementClass('tab-active')

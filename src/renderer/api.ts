@@ -10,6 +10,7 @@ declare global {
       onAway(callback: (prompt: AwayPrompt | null) => void): void
       onMeetingAlerts(callback: (alerts: MeetingAlert[]) => void): void
       onOpenTask(callback: (taskId: string) => void): void
+      onDataChanged(callback: () => void): void
       startupError(action: 'get'): Promise<StartupError>
       startupError(action: 'copy' | 'report' | 'open-data-folder' | 'quit'): Promise<void>
       titleBar(action: 'minimize' | 'toggle-maximize' | 'close' | 'check-for-updates'): Promise<void>

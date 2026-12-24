@@ -41,14 +41,25 @@ By default the app stores its data in Electron's `userData` folder, which is nam
 | Windows | `%APPDATA%\opentasklog\opentasklog.sqlite` |
 | Linux | `~/.config/opentasklog/opentasklog.sqlite` |
 
-The Mercury settings are saved next to it in `integrations.json`. To use a different database, pass `--db`:
+The Mercury and Google Calendar settings are saved next to it in `integrations.json`. To use a different database, pass `--db`:
 
 ```sh
 npm start -- -- --db=/path/to/test.sqlite
 npm start -- -- --db=:memory:
 ```
 
-`:memory:` starts with an empty database that's thrown away when the app quits.
+`:memory:` starts with an empty database that's thrown away when the app quits. It also uses fake Mercury and Google Calendar servers, so the tests never reach the real ones.
+
+### Google Calendar
+
+Connecting Google Calendar needs an OAuth client. In the [Google Cloud console](https://console.cloud.google.com), enable the Google Calendar API, set up the OAuth consent screen with the `https://www.googleapis.com/auth/calendar.readonly` scope, and create an OAuth client ID of type **Desktop app**. Put its ID and secret in `.env`:
+
+```sh
+GOOGLE_CLIENT_ID=….apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=…
+```
+
+Without them, Settings → Calendar says this build can't connect. Google treats a desktop app's secret as public, so it's fine to build it into the app. While the consent screen is in testing mode, only the test users added to it can connect. Publishing it to everyone requires Google's verification of the sensitive calendar scope, which asks for the privacy policy and a demo video of the app using the data.
 
 ## Type checking
 
@@ -144,8 +155,8 @@ The workflows need these repository secrets:
 
 | Workflow | Secrets |
 | --- | --- |
-| Release | `DEVELOPER_ID_CERTIFICATE_P12_BASE64`, `DEVELOPER_ID_CERTIFICATE_PASSWORD`, `APPLE_EMAIL`, `APPLE_APP_SPECIFIC_PASSWORD`, `SSL_COM_USERNAME`, `SSL_COM_PASSWORD`, `SSL_COM_TOTP_SECRET`, `APTABASE_APP_KEY` |
-| Publish to TestFlight | `APP_STORE_CERTIFICATES_P12_BASE64`, `APP_STORE_CERTIFICATES_PASSWORD`, `APPLE_EMAIL`, `APPLE_APP_SPECIFIC_PASSWORD`, `APTABASE_APP_KEY` |
+| Release | `DEVELOPER_ID_CERTIFICATE_P12_BASE64`, `DEVELOPER_ID_CERTIFICATE_PASSWORD`, `APPLE_EMAIL`, `APPLE_APP_SPECIFIC_PASSWORD`, `SSL_COM_USERNAME`, `SSL_COM_PASSWORD`, `SSL_COM_TOTP_SECRET`, `APTABASE_APP_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Publish to TestFlight | `APP_STORE_CERTIFICATES_P12_BASE64`, `APP_STORE_CERTIFICATES_PASSWORD`, `APPLE_EMAIL`, `APPLE_APP_SPECIFIC_PASSWORD`, `APTABASE_APP_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
 
 `DEVELOPER_ID_CERTIFICATE_P12_BASE64` is a base64-encoded `.p12` with the Developer ID Application certificate and its key. `APP_STORE_CERTIFICATES_P12_BASE64` is a `.p12` with both the 3rd Party Mac Developer Application and Installer certificates and their keys. Each `_PASSWORD` secret is the password of its `.p12`.
 

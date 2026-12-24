@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import { safeStorage } from 'electron'
-import type { IntegrationSettings, MercuryAccount, MercurySendOptions, MercurySettingsInput } from '../shared/types'
+import type { GoogleCalendarChoice, IntegrationSettings, MercuryAccount, MercurySendOptions, MercurySettingsInput } from '../shared/types'
 import type { Api } from './api'
 import { createMercury } from './mercury'
 
@@ -10,6 +10,7 @@ export interface StoredSettings {
   notificationsExplained?: boolean
   dockTimer?: boolean
   meetingAlertMinutes?: number | null
+  google?: { refreshToken?: string; account?: string; calendars?: GoogleCalendarChoice[]; lastSyncedAt?: number; error?: string }
 }
 
 export interface SettingsStore {
@@ -18,6 +19,10 @@ export interface SettingsStore {
 }
 
 const ENCRYPTED_PREFIX = 'encrypted:'
+const SECRETS = [
+  ['mercury', 'apiKey', 'Mercury API key'],
+  ['google', 'refreshToken', 'Google Calendar token'],
+] as const
 
 export async function openFileSettingsStore(file: string): Promise<SettingsStore> {
   let settings: StoredSettings = {}
@@ -27,15 +32,17 @@ export async function openFileSettingsStore(file: string): Promise<SettingsStore
   } catch {
     settings = {}
   }
-  const apiKey = settings.mercury?.apiKey
-  if (apiKey?.startsWith(ENCRYPTED_PREFIX)) {
+  for (const [section, field, name] of SECRETS) {
+    const holder = settings[section] as Record<string, unknown> | undefined
+    const value = holder?.[field]
+    if (typeof value !== 'string' || !value.startsWith(ENCRYPTED_PREFIX)) continue
     try {
-      const decrypted = await safeStorage.decryptStringAsync(Buffer.from(apiKey.slice(ENCRYPTED_PREFIX.length), 'base64'))
-      settings.mercury!.apiKey = decrypted.result
-      reEncrypt = decrypted.shouldReEncrypt
+      const decrypted = await safeStorage.decryptStringAsync(Buffer.from(value.slice(ENCRYPTED_PREFIX.length), 'base64'))
+      holder![field] = decrypted.result
+      reEncrypt ||= decrypted.shouldReEncrypt
     } catch (e) {
-      console.error('Failed to decrypt the Mercury API key', e)
-      delete settings.mercury!.apiKey
+      console.error(`Failed to decrypt the ${name}`, e)
+      delete holder![field]
     }
   }
 
@@ -48,8 +55,12 @@ export async function openFileSettingsStore(file: string): Promise<SettingsStore
   const save = (snapshot: StoredSettings) => {
     saving = saving
       .then(async () => {
-        const apiKey = snapshot.mercury?.apiKey
-        const stored = apiKey ? { ...snapshot, mercury: { ...snapshot.mercury, apiKey: await encrypt(apiKey) } } : snapshot
+        const stored = structuredClone(snapshot)
+        for (const [section, field] of SECRETS) {
+          const holder = stored[section] as Record<string, unknown> | undefined
+          const value = holder?.[field]
+          if (typeof value === 'string' && value) holder![field] = await encrypt(value)
+        }
         await fs.promises.writeFile(file, JSON.stringify(stored, null, 2), { mode: 0o600 })
       })
       .catch((e) => console.error('Failed to save settings', e))

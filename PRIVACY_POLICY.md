@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: December 20, 2026
+Last updated: December 24, 2026
 
 OpenTasklog is a to-do list, time tracker and invoicing app. This policy explains what data the app collects and where it goes.
 
@@ -13,6 +13,7 @@ Your data leaves your computer only when you choose to send it:
 - **Backups**: if you choose a backup folder, OpenTasklog writes backups to it. If that folder is synced by a cloud storage service, such as iCloud Drive, Dropbox or Google Drive, the service's own privacy policy applies to the backups.
 - **Export**: when you export your data, OpenTasklog saves it to a file you choose.
 - **Mercury**: if you connect Mercury and send an invoice through it, OpenTasklog sends the invoice to Mercury with your API key. Mercury's privacy policy applies to that data. Your API key is encrypted with your operating system's keychain and stored on your computer.
+- **Google Calendar**: if you connect Google Calendar, OpenTasklog asks Google for read-only access to your calendars. It reads your calendar list and the events from a week ago to 8 weeks ahead in the calendars you choose, and copies each event's title, start and end time and link into the local database as a meeting. It doesn't change anything in your Google Calendar and doesn't send calendar data anywhere else. The access token is encrypted with your operating system's keychain and stored on your computer. Disconnecting revokes it. OpenTasklog's use of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
 ## Usage analytics
 

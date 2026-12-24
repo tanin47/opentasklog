@@ -59,6 +59,8 @@ jobs:
       - name: Build, sign and notarize the apps
         env:
           APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           SENTRY_ENVIRONMENT: production
           GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
           APPLE_EMAIL: ${{ secrets.APPLE_EMAIL }}
@@ -122,6 +124,8 @@ jobs:
         env:
           SIGN: 1
           APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           SENTRY_ENVIRONMENT: production
           SSL_COM_USERNAME: ${{ secrets.SSL_COM_USERNAME }}
           SSL_COM_PASSWORD: ${{ secrets.SSL_COM_PASSWORD }}
@@ -185,6 +189,8 @@ jobs:
       - name: Build the deb and rpm packages
         env:
           APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           SENTRY_ENVIRONMENT: production
         run: npx electron-forge make --platform=linux --arch=${{ matrix.arch }} --targets deb,rpm
 
