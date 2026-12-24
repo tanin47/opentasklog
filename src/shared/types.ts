@@ -28,6 +28,8 @@ export interface Task {
   dueDate: string | null
   priority: Priority
   repeat: RepeatRule | null
+  repeatUntil: string | null
+  seriesId: string | null
   invoices: TaskInvoice[]
   subtasks: ChecklistItem[]
   blockers: ChecklistItem[]
@@ -44,6 +46,8 @@ export interface MeetingInput {
   projectId: string | null
   startedAt: number
   endedAt: number
+  repeat: RepeatRule | null
+  repeatUntil: string | null
 }
 
 export interface ChecklistItem {

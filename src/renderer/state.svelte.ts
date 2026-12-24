@@ -14,6 +14,7 @@ import type {
   ChecklistItemPatch,
   ChecklistKind,
   MeetingInput,
+  RepeatRule,
   RunningEntry,
   Task,
   TaskPatch,
@@ -182,11 +183,21 @@ class AppState {
   get viewTasks(): Task[] {
     const view = this.view
     if (!view) return []
-    if (view.kind === 'inbox') return this.tasks.filter((t) => !t.projectId)
-    if (view.kind === 'project') return this.tasks.filter((t) => t.projectId === view.projectId)
-    if (view.kind === 'all') return this.tasks
+    if (view.kind === 'inbox') return this.listedTasks.filter((t) => !t.projectId)
+    if (view.kind === 'project') return this.listedTasks.filter((t) => t.projectId === view.projectId)
+    if (view.kind === 'all') return this.listedTasks
     if (isDateView(view)) return this.dateViewTasks(view.kind)
     return []
+  }
+
+  get listedTasks(): Task[] {
+    const next = new Map<string, Task>()
+    for (const t of this.tasks) {
+      if (!t.seriesId || meetingStatus(t, this.now) !== 'upcoming') continue
+      const current = next.get(t.seriesId)
+      if (!current || t.meeting!.startedAt < current.meeting!.startedAt) next.set(t.seriesId, t)
+    }
+    return this.tasks.filter((t) => !t.seriesId || meetingStatus(t, this.now) !== 'upcoming' || next.get(t.seriesId) === t)
   }
 
   dateViewTasks(kind: DateViewKind): Task[] {
@@ -216,7 +227,7 @@ class AppState {
   }
 
   get inboxCount(): number {
-    return this.tasks.filter((t) => !t.projectId && !t.doneAt).length
+    return this.listedTasks.filter((t) => !t.projectId && !t.doneAt).length
   }
 
   get runningMs(): number {
@@ -416,7 +427,7 @@ class AppState {
   }
 
   async createMeeting(input: MeetingInput) {
-    const id = await this.mutate(() => api.createMeeting(input))
+    const id = await this.mutate(() => api.createMeeting($state.snapshot(input)))
     if (id) this.selectedTaskId = id
     return id
   }
@@ -425,8 +436,16 @@ class AppState {
     return this.mutate(() => api.updateTask(id, patch))
   }
 
-  deleteTask(id: string) {
-    return this.mutate(() => api.deleteTask(id))
+  deleteTask(id: string, following = false) {
+    return this.mutate(() => api.deleteTask(id, following))
+  }
+
+  repeatMeeting(id: string, repeat: RepeatRule | null, until: string | null) {
+    return this.mutate(() => api.repeatMeeting(id, $state.snapshot(repeat), until))
+  }
+
+  async extendMeetings(through: string) {
+    if (await api.extendMeetings(through)) await this.refresh()
   }
 
   addChecklistItem(taskId: string, kind: ChecklistKind, text: string) {

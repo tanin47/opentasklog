@@ -451,7 +451,7 @@ async function start() {
           testAttachments.savePath = ''
           testAttachments.opened = []
           fakeMercury.reset()
-          db.exec('DELETE FROM attachments; DELETE FROM invoice_sends; DELETE FROM invoice_items; DELETE FROM invoices; DELETE FROM time_entries; DELETE FROM checklist_items; DELETE FROM tasks; DELETE FROM projects;')
+          db.exec('DELETE FROM attachments; DELETE FROM invoice_sends; DELETE FROM invoice_items; DELETE FROM invoices; DELETE FROM time_entries; DELETE FROM checklist_items; DELETE FROM tasks; DELETE FROM meeting_series; DELETE FROM projects;')
           notifications.length = 0
           fakeNotifications.reset()
           fakeNotifications.settingsOpened = 0
@@ -469,6 +469,7 @@ async function start() {
     }, POLL_INTERVAL_MS)
     if (app.dock) setInterval(() => monitor.updateBadge(), 1000)
     setInterval(() => meetingAlerts.tick(), ALERT_INTERVAL_MS)
+    setInterval(() => api.extendMeetings(), 60 * 60 * 1000)
     powerMonitor.on('resume', () => meetingAlerts.tick())
     powerMonitor.on('unlock-screen', () => meetingAlerts.tick())
     powerMonitor.on('suspend', () => monitor.markAway(Date.now(), 'asleep'))
@@ -486,6 +487,7 @@ async function start() {
     db.close()
   })
 
+  api.extendMeetings()
   createWindow()
   monitor.tick()
   meetingAlerts.tick()

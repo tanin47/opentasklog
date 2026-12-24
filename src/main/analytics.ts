@@ -21,7 +21,11 @@ const events: Record<string, (args: any[], result: any) => Event> = {
   updateProject: () => ['project_updated'],
   deleteProject: () => ['project_deleted'],
   createTask: ([, projectId]) => ['task_created', { has_project: !!projectId }],
-  createMeeting: ([input]) => ['meeting_created', { has_project: !!input.projectId, minutes: minutes(input.endedAt - input.startedAt) }],
+  createMeeting: ([input]) => [
+    'meeting_created',
+    { has_project: !!input.projectId, minutes: minutes(input.endedAt - input.startedAt), repeat: input.repeat?.freq ?? 'never' },
+  ],
+  repeatMeeting: ([, repeat]) => ['meeting_repeat_changed', { repeat: repeat?.freq ?? 'never' }],
   updateTask: ([, patch]) =>
     patch.done === true
       ? ['task_completed']

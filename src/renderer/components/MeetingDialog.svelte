@@ -1,7 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { app } from '../state.svelte'
+  import type { RepeatRule } from '../../shared/types'
   import { toDateInput } from '../format'
+  import MeetingRepeat from './MeetingRepeat.svelte'
 
   let dialog: HTMLDialogElement
   let title = $state('')
@@ -9,6 +11,8 @@
   let date = $state('')
   let start = $state('')
   let end = $state('')
+  let repeat = $state<RepeatRule | null>(null)
+  let repeatUntil = $state<string | null>(null)
 
   const pad = (n: number) => String(n).padStart(2, '0')
   const toTimeInput = (ms: number) => {
@@ -22,6 +26,7 @@
   const problem = $derived.by(() => {
     if (!Number.isFinite(startedAt) || !Number.isFinite(endedAt)) return 'Enter a date and time'
     if (endedAt <= startedAt) return 'End must be after start'
+    if (repeat && repeatUntil && repeatUntil < date) return "It can't stop repeating before it starts"
     return null
   })
 
@@ -34,6 +39,8 @@
       date = toDateInput(draft.startedAt)
       start = toTimeInput(draft.startedAt)
       end = toTimeInput(draft.endedAt)
+      repeat = null
+      repeatUntil = null
       dialog.showModal()
     })
   })
@@ -41,7 +48,7 @@
   async function save(e: SubmitEvent) {
     e.preventDefault()
     if (problem || !title.trim()) return
-    await app.createMeeting({ title, projectId: projectId || null, startedAt, endedAt })
+    await app.createMeeting({ title, projectId: projectId || null, startedAt, endedAt, repeat, repeatUntil: repeat ? repeatUntil : null })
     if (!app.error) close()
   }
 
@@ -85,6 +92,16 @@
         <input type="time" class="input input-sm text-[13px] w-full" bind:value={end} data-testid="meeting-end" />
       </label>
     </div>
+    <MeetingRepeat
+      {repeat}
+      until={repeatUntil}
+      min={date}
+      prefix="meeting"
+      onchange={(r, u) => {
+        repeat = r
+        repeatUntil = u
+      }}
+    />
     {#if problem}<p class="text-[13px] text-error" data-testid="meeting-problem">{problem}</p>{/if}
     <div class="modal-action mt-2">
       <button type="button" class="btn btn-sm btn-ghost" onclick={close}>Cancel</button>
