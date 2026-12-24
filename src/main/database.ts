@@ -3,8 +3,9 @@ import { migrate } from 'node-jmigrate'
 import m1 from './migrations/1.sql'
 import m2 from './migrations/2.sql'
 import m3 from './migrations/3.sql'
+import m4 from './migrations/4.sql'
 
-const scripts = [m1, m2, m3]
+const scripts = [m1, m2, m3, m4]
 
 export const SCHEMA_VERSION = scripts.length
 

@@ -9,6 +9,16 @@ export interface Project {
 
 export type TaskKind = 'task' | 'meeting'
 
+export type ExternalSource = 'google'
+
+export interface ExternalMeeting {
+  externalId: string
+  title: string
+  startedAt: number
+  endedAt: number
+  url: string | null
+}
+
 export interface MeetingTime {
   entryId: string
   startedAt: number
@@ -30,6 +40,8 @@ export interface Task {
   repeat: RepeatRule | null
   repeatUntil: string | null
   seriesId: string | null
+  source: ExternalSource | null
+  externalUrl: string | null
   invoices: TaskInvoice[]
   subtasks: ChecklistItem[]
   blockers: ChecklistItem[]
@@ -140,6 +152,22 @@ export interface InvoiceSend {
 
 export interface IntegrationSettings {
   mercury: { configured: boolean; keyHint: string; sandbox: boolean; accountId: string }
+}
+
+export interface GoogleCalendarChoice {
+  id: string
+  name: string
+  enabled: boolean
+  projectId: string | null
+}
+
+export interface GoogleCalendarStatus {
+  available: boolean
+  connected: boolean
+  account: string
+  calendars: GoogleCalendarChoice[]
+  lastSyncedAt: number | null
+  error: string | null
 }
 
 export interface BackupStatus {

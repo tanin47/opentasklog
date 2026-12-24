@@ -129,6 +129,8 @@
       class="bg-transparent text-base font-semibold outline-none border-b border-transparent focus:border-base-content/20 pb-1 shrink-0 resize-none overflow-hidden [field-sizing:content] break-words"
       rows="1"
       bind:value={title}
+      readonly={!!task.source}
+      title={task.source ? 'The title comes from Google Calendar' : undefined}
       data-testid="detail-title"
       onblur={saveTitle}
       onkeydown={(e) => {
@@ -197,7 +199,11 @@
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-2 text-[13px] opacity-80 whitespace-nowrap">
           <i class="ph ph-calendar-blank text-base"></i>When
-          {#if !editingTime}
+          {#if task.source}
+            <span class={['ml-auto tabular-nums', status === 'canceled' && 'line-through']} data-testid="detail-meeting-time">
+              {formatDay(meeting.startedAt, app.now)}, {formatTime(meeting.startedAt)} – {formatTime(meeting.endedAt)}
+            </span>
+          {:else if !editingTime}
             <button
               class={['ml-auto flex items-center gap-1 rounded px-1 -mx-1 tabular-nums hover:bg-base-content/10 cursor-pointer', status === 'canceled' && 'line-through']}
               title="Change time"
@@ -213,15 +219,26 @@
         {/if}
       </div>
 
-      <MeetingRepeat
-        repeat={task.repeat}
-        until={task.repeatUntil}
-        min={toDateInput(meeting.startedAt)}
-        prefix="detail"
-        onchange={(repeat, until) => app.repeatMeeting(task.id, repeat, until)}
-      />
-      {#if task.repeat}
-        <p class="text-xs opacity-50 -mt-1" data-testid="detail-repeat-hint">Changes to the repeat, title and project apply to this and later meetings.</p>
+      {#if task.source}
+        <div class="flex items-center gap-2 text-[13px] opacity-80 whitespace-nowrap" data-testid="detail-source">
+          <i class="ph ph-google-logo text-base"></i>Google Calendar
+          {#if task.externalUrl}
+            <a class="ml-auto inline-flex items-center gap-1 text-xs opacity-70 hover:opacity-100" href={task.externalUrl} target="_blank" data-testid="detail-source-link">
+              Open<i class="ph ph-arrow-square-out text-sm"></i>
+            </a>
+          {/if}
+        </div>
+      {:else}
+        <MeetingRepeat
+          repeat={task.repeat}
+          until={task.repeatUntil}
+          min={toDateInput(meeting.startedAt)}
+          prefix="detail"
+          onchange={(repeat, until) => app.repeatMeeting(task.id, repeat, until)}
+        />
+        {#if task.repeat}
+          <p class="text-xs opacity-50 -mt-1" data-testid="detail-repeat-hint">Changes to the repeat, title and project apply to this and later meetings.</p>
+        {/if}
       {/if}
 
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border border-base-content/10 rounded-lg px-3 py-2 text-[13px]" data-testid="detail-meeting">

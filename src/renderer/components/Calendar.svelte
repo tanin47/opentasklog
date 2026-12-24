@@ -173,7 +173,7 @@
     track()
   }
 
-  const draggable = (task: Task) => task.kind === 'meeting' && meetingStatus(task, app.now) !== 'canceled'
+  const draggable = (task: Task) => task.kind === 'meeting' && !task.source && meetingStatus(task, app.now) !== 'canceled'
 
   function startBlock(e: PointerEvent, entry: TimeEntry, task: Task, resize: boolean) {
     if (e.button !== 0) return
@@ -266,6 +266,7 @@
     data-count={s.count}
     data-kind={s.task.kind}
     data-repeat={s.task.repeat ? s.task.repeat.freq : undefined}
+    data-source={s.task.source ?? undefined}
     data-status={status ?? (running ? 'running' : 'tracked')}
     onpointerdown={(e) => startBlock(e, s.entry, s.task, false)}
   >

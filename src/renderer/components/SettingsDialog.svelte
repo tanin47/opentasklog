@@ -7,10 +7,12 @@
   import { app, errorMessage } from '../state.svelte'
   import { applyTheme, loadTheme, THEMES, type Theme } from '../theme'
   import GeneralSettings from './GeneralSettings.svelte'
+  import CalendarSettings from './CalendarSettings.svelte'
 
   const tabs = [
     { id: 'general', name: 'General', icon: 'ph-gear-six' },
     { id: 'backup', name: 'Backup', icon: 'ph-cloud-arrow-up' },
+    { id: 'calendar', name: 'Calendar', icon: 'ph-calendar-blank' },
     { id: 'invoicing', name: 'Invoicing', icon: 'ph-receipt' },
     { id: 'appearance', name: 'Appearance', icon: 'ph-palette' },
   ] as const
@@ -166,7 +168,7 @@
 </script>
 
 <dialog class="modal" bind:this={dialog} onclose={onClose}>
-  <form class="modal-box bg-base-200 max-w-lg flex flex-col gap-4" onsubmit={submit} data-testid="settings-dialog">
+  <form class="modal-box bg-base-200 max-w-xl flex flex-col gap-4" onsubmit={submit} data-testid="settings-dialog">
     <div class="flex items-center justify-between">
       <h3 class="font-semibold text-base">Settings</h3>
       <button type="button" class="btn btn-ghost btn-sm btn-square -mr-2" title="Close" data-testid="settings-close" onclick={close}>
@@ -190,6 +192,11 @@
     {#if app.settingsTab === 'general'}
       {#if app.settingsOpen}
         <GeneralSettings />
+      {/if}
+
+    {:else if app.settingsTab === 'calendar'}
+      {#if app.settingsOpen}
+        <CalendarSettings />
       {/if}
 
     {:else if app.settingsTab === 'backup'}

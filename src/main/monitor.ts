@@ -3,6 +3,7 @@ import type { Api } from './api'
 import type { AttachmentHandlers } from './attachments'
 import type { BackupHandlers } from './backup'
 import type { Integrations } from './integrations'
+import type { GoogleCalendarHandlers } from './googleSync'
 import type { MeetingAlertHandlers } from './meetingAlerts'
 
 export const AWAY_THRESHOLD_MS = 10 * 60 * 1000
@@ -28,8 +29,9 @@ function formatBadge(ms: number): string {
 
 export type Monitor = ReturnType<typeof createMonitor>
 
-export type Handlers = Omit<Api, 'recordInvoiceSend'> &
+export type Handlers = Omit<Api, 'recordInvoiceSend' | 'syncExternalMeetings' | 'removeUpcomingExternalMeetings'> &
   Integrations &
+  GoogleCalendarHandlers &
   BackupHandlers &
   AttachmentHandlers &
   Pick<Monitor, 'getAway' | 'resolveAway'> &
