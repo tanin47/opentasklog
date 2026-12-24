@@ -19,6 +19,7 @@ import type {
   ChecklistKind,
   MeetingInput,
   MeetingTime,
+  RepeatRule,
   RunningEntry,
   MeetingAlert,
   Task,
@@ -32,6 +33,19 @@ import { addDays, daysBetween, localDate, nextOccurrence, parseRepeat, storeRepe
 import { uuidv7 } from './uuid'
 
 export type Api = ReturnType<typeof createApi>
+
+export const MEETING_HORIZON_DAYS = 56
+
+type Series = {
+  id: string
+  projectId: string | null
+  title: string
+  rule: string
+  endDate: string | null
+  startMinute: number
+  durationMs: number
+  generatedThrough: string
+}
 
 export function createApi(db: DatabaseSync) {
   const all = <T>(sql: string, ...params: SQLInputValue[]): T[] =>
@@ -170,8 +184,117 @@ export function createApi(db: DatabaseSync) {
     if (endedAt <= startedAt) throw new Error('End must be after start')
   }
 
+  const softDeleteTask = (id: string, now: number) => {
+    run(
+      'UPDATE time_entries SET ended_at = COALESCE(ended_at, MAX(started_at, ?)), deleted_at = ?, updated_at = ? WHERE task_id = ? AND deleted_at IS NULL',
+      now, now, now, id,
+    )
+    run('UPDATE attachments SET deleted_at = ?, updated_at = ? WHERE task_id = ? AND deleted_at IS NULL', now, now, id)
+    run('UPDATE checklist_items SET deleted_at = ?, updated_at = ? WHERE task_id = ? AND deleted_at IS NULL', now, now, id)
+    run('UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id)
+  }
+
+  const occurrenceStart = (date: string, startMinute: number) => {
+    const [y, m, d] = date.split('-').map(Number)
+    return new Date(y, m - 1, d, 0, startMinute).getTime()
+  }
+
+  const insertOccurrence = (series: Series, date: string, now: number) => {
+    const id = uuidv7(now)
+    const inserted = run(
+      `INSERT OR IGNORE INTO tasks (id, kind, project_id, title, due_date, series_id, occurrence_date, created_at, updated_at)
+       VALUES (?, 'meeting', ?, ?, ?, ?, ?, ?, ?)`,
+      id, series.projectId, series.title, date, series.id, date, now, now,
+    )
+    if (!inserted.changes) return 0
+    const startedAt = occurrenceStart(date, series.startMinute)
+    run(
+      'INSERT INTO time_entries (id, task_id, started_at, ended_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      uuidv7(now), id, startedAt, startedAt + series.durationMs, now, now,
+    )
+    return 1
+  }
+
+  const seriesColumns = `id, project_id AS projectId, title, repeat_rule AS rule, end_date AS endDate, start_minute AS startMinute,
+    duration_ms AS durationMs, generated_through AS generatedThrough`
+
+  const extendSeries = (through: string, now: number) => {
+    let created = 0
+    for (const series of all<Series>(`SELECT ${seriesColumns} FROM meeting_series WHERE deleted_at IS NULL`)) {
+      const rule = JSON.parse(series.rule) as StoredRepeatRule
+      const limit = series.endDate !== null && series.endDate < through ? series.endDate : through
+      let reached = series.generatedThrough
+      for (let date = nextOccurrence(rule, reached); date <= limit; date = nextOccurrence(rule, date)) {
+        created += insertOccurrence(series, date, now)
+        reached = date
+      }
+      if (reached !== series.generatedThrough) {
+        run('UPDATE meeting_series SET generated_through = ?, updated_at = ? WHERE id = ?', reached, now, series.id)
+      }
+    }
+    return created
+  }
+
+  const horizon = (now: number) => addDays(localDate(now), MEETING_HORIZON_DAYS)
+
+  const validateUntil = (until: string | null, from: string) => {
+    validateDate(until, 'End date')
+    if (until !== null && until < from) throw new Error("A meeting can't stop repeating before it starts")
+    return until
+  }
+
+  const startSeries = (taskId: string, rule: RepeatRule, until: string | null, now: number) => {
+    const task = get<{ projectId: string | null; title: string; startedAt: number; endedAt: number }>(
+      `SELECT t.project_id AS projectId, t.title, e.started_at AS startedAt, e.ended_at AS endedAt
+       FROM tasks t JOIN time_entries e ON e.task_id = t.id AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL WHERE t.id = ?`,
+      taskId,
+    )!
+    const date = localDate(task.startedAt)
+    const stored = storeRepeat({ ...rule, from: 'due' }, date)
+    const start = new Date(task.startedAt)
+    const id = uuidv7(now)
+    run(
+      `INSERT INTO meeting_series (id, project_id, title, repeat_rule, start_date, end_date, start_minute, duration_ms, generated_through, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, task.projectId, task.title, JSON.stringify(stored), date, validateUntil(until, date),
+      start.getHours() * 60 + start.getMinutes(), task.endedAt - task.startedAt, date, now, now,
+    )
+    run('UPDATE tasks SET series_id = ?, occurrence_date = ?, updated_at = ? WHERE id = ?', id, date, now, taskId)
+    extendSeries(horizon(now), now)
+  }
+
+  const occurrence = (taskId: string) =>
+    get<{ seriesId: string; occurrenceDate: string; startDate: string }>(
+      `SELECT t.series_id AS seriesId, t.occurrence_date AS occurrenceDate, s.start_date AS startDate
+       FROM tasks t JOIN meeting_series s ON s.id = t.series_id AND s.deleted_at IS NULL
+       WHERE t.id = ? AND t.kind = 'meeting' AND t.occurrence_date IS NOT NULL`,
+      taskId,
+    )
+
+  const endSeriesBefore = (taskId: string, now: number) => {
+    const current = occurrence(taskId)
+    if (!current) return
+    if (current.occurrenceDate <= current.startDate) {
+      run('UPDATE meeting_series SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, current.seriesId)
+    } else {
+      run(
+        'UPDATE meeting_series SET end_date = ?, updated_at = ? WHERE id = ?',
+        addDays(current.occurrenceDate, -1), now, current.seriesId,
+      )
+    }
+    for (const { id } of all<{ id: string }>(
+      `SELECT id FROM tasks WHERE series_id = ? AND occurrence_date > ? AND done_at IS NULL AND deleted_at IS NULL`,
+      current.seriesId, current.occurrenceDate,
+    )) {
+      softDeleteTask(id, now)
+    }
+    run('UPDATE tasks SET series_id = NULL, occurrence_date = NULL, updated_at = ? WHERE id = ?', now, taskId)
+  }
+
   return {
     getData(weekStart: number): AppData {
+      const now = Date.now()
+      transaction(db, () => extendSeries(horizon(now), now))
       const projects = all<Project>(
         `SELECT p.id, p.name, p.color, p.client, p.hourly_rate_cents AS hourlyRateCents,
            COALESCE((
@@ -206,7 +329,9 @@ export function createApi(db: DatabaseSync) {
         meetings.set(taskId, time)
       }
       const tasks = all<Omit<Task, 'invoices' | 'repeat' | 'subtasks' | 'blockers' | 'meeting'> & { repeat: string | null }>(
-        `SELECT t.id, t.kind, t.project_id AS projectId, t.title, t.notes, t.done_at AS doneAt, t.canceled_at AS canceledAt, t.start_date AS startDate, t.due_date AS dueDate, t.priority, t.repeat_rule AS repeat, t.created_at AS createdAt,
+        `SELECT t.id, t.kind, t.project_id AS projectId, t.title, t.notes, t.done_at AS doneAt, t.canceled_at AS canceledAt, t.start_date AS startDate, t.due_date AS dueDate, t.priority,
+           CASE WHEN t.kind = 'meeting' THEN s.repeat_rule ELSE t.repeat_rule END AS repeat, s.end_date AS repeatUntil,
+           CASE WHEN t.kind = 'meeting' THEN s.id ELSE t.series_id END AS seriesId, t.created_at AS createdAt,
            COALESCE((
              SELECT SUM(e.ended_at - e.started_at) FROM time_entries e
              WHERE e.task_id = t.id AND e.deleted_at IS NULL AND e.ended_at IS NOT NULL AND ${counted}
@@ -214,6 +339,7 @@ export function createApi(db: DatabaseSync) {
            (SELECT MIN(e.started_at) FROM time_entries e WHERE e.task_id = t.id AND e.deleted_at IS NULL AND ${counted}) AS trackedFrom,
            (SELECT MAX(COALESCE(e.ended_at, e.started_at)) FROM time_entries e WHERE e.task_id = t.id AND e.deleted_at IS NULL AND ${counted}) AS trackedTo
          FROM tasks t
+         LEFT JOIN meeting_series s ON s.id = t.series_id AND t.kind = 'meeting' AND t.occurrence_date IS NOT NULL AND s.deleted_at IS NULL
          WHERE t.deleted_at IS NULL ORDER BY t.created_at DESC, t.id DESC`,
       ).map((t) => ({
         ...t,
@@ -269,6 +395,7 @@ export function createApi(db: DatabaseSync) {
       const now = Date.now()
       transaction(db, () => {
         run('UPDATE tasks SET project_id = NULL, updated_at = ? WHERE project_id = ?', now, id)
+        run('UPDATE meeting_series SET project_id = NULL, updated_at = ? WHERE project_id = ?', now, id)
         run('UPDATE projects SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id)
       })
     },
@@ -300,8 +427,25 @@ export function createApi(db: DatabaseSync) {
           'INSERT INTO time_entries (id, task_id, started_at, ended_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
           uuidv7(now), id, input.startedAt, input.endedAt, now, now,
         )
+        if (input.repeat) startSeries(id, input.repeat, input.repeatUntil, now)
       })
       return id
+    },
+
+    extendMeetings(through: string | null = null): number {
+      validateDate(through, 'Date')
+      const now = Date.now()
+      const limit = horizon(now)
+      return transaction(db, () => extendSeries(through !== null && through > limit ? through : limit, now))
+    },
+
+    repeatMeeting(taskId: string, repeat: RepeatRule | null, until: string | null): void {
+      if (requireTask(taskId) !== 'meeting') throw new Error('Only a meeting can repeat this way')
+      const now = Date.now()
+      transaction(db, () => {
+        endSeriesBefore(taskId, now)
+        if (repeat) startSeries(taskId, repeat, until, now)
+      })
     },
 
     updateTask(id: string, patch: TaskPatch): void {
@@ -370,6 +514,25 @@ export function createApi(db: DatabaseSync) {
       }
       if (sets.length === 0) return
       transaction(db, () => {
+        const series = kind === 'meeting' && (patch.title !== undefined || patch.projectId !== undefined) ? occurrence(id) : null
+        if (series) {
+          const fields: string[] = []
+          const values: SQLInputValue[] = []
+          if (patch.title !== undefined) {
+            fields.push('title = ?')
+            values.push(requireText(patch.title, 'Task title'))
+          }
+          if (patch.projectId !== undefined) {
+            fields.push('project_id = ?')
+            values.push(patch.projectId)
+          }
+          run(`UPDATE meeting_series SET ${fields.join(', ')}, updated_at = ? WHERE id = ?`, ...values, now, series.seriesId)
+          run(
+            `UPDATE tasks SET ${fields.join(', ')}, updated_at = ?
+             WHERE series_id = ? AND occurrence_date > ? AND done_at IS NULL AND deleted_at IS NULL`,
+            ...values, now, series.seriesId, series.occurrenceDate,
+          )
+        }
         if (patch.done) {
           run(
             'UPDATE time_entries SET ended_at = MAX(started_at, ?), updated_at = ? WHERE task_id = ? AND ended_at IS NULL AND deleted_at IS NULL',
@@ -412,16 +575,11 @@ export function createApi(db: DatabaseSync) {
       })
     },
 
-    deleteTask(id: string): void {
+    deleteTask(id: string, following = false): void {
       const now = Date.now()
       transaction(db, () => {
-        run(
-          'UPDATE time_entries SET ended_at = COALESCE(ended_at, MAX(started_at, ?)), deleted_at = ?, updated_at = ? WHERE task_id = ? AND deleted_at IS NULL',
-          now, now, now, id,
-        )
-        run('UPDATE attachments SET deleted_at = ?, updated_at = ? WHERE task_id = ? AND deleted_at IS NULL', now, now, id)
-        run('UPDATE checklist_items SET deleted_at = ?, updated_at = ? WHERE task_id = ? AND deleted_at IS NULL', now, now, id)
-        run('UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ?', now, now, id)
+        if (following) endSeriesBefore(id, now)
+        softDeleteTask(id, now)
       })
     },
 

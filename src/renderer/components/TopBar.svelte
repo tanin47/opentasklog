@@ -10,6 +10,7 @@
   function label(view: View): { text: string; icon: string | null; color: string | null; count?: number } {
     if (view.kind === 'inbox') return { text: 'Inbox', icon: 'ph-tray', color: null }
     if (view.kind === 'all') return { text: 'All tasks', icon: 'ph-list-checks', color: null }
+    if (view.kind === 'calendar') return { text: 'Calendar', icon: 'ph-calendar-blank', color: null }
     if (view.kind === 'invoices') return { text: 'Invoices', icon: 'ph-receipt', color: null }
     if (view.kind === 'timesheet') return { text: 'Timesheet', icon: 'ph-clock', color: null }
     if (view.kind === 'files') return { text: 'Files', icon: 'ph-paperclip', color: null }

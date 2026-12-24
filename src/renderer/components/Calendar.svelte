@@ -54,6 +54,10 @@
   })
 
   $effect(() => {
+    void app.extendMeetings(toDateInput(weekEnd - 1))
+  })
+
+  $effect(() => {
     if (scroller && body && header) scroller.scrollTop = body.offsetTop - header.offsetHeight + 8 * HOUR - 12
   })
 
@@ -261,12 +265,14 @@
     data-title={s.task.title}
     data-count={s.count}
     data-kind={s.task.kind}
+    data-repeat={s.task.repeat ? s.task.repeat.freq : undefined}
     data-status={status ?? (running ? 'running' : 'tracked')}
     onpointerdown={(e) => startBlock(e, s.entry, s.task, false)}
   >
     <div class="flex items-center gap-1 font-medium truncate">
       {#if s.task.kind === 'meeting'}<i class="ph ph-users text-sm shrink-0"></i>{/if}
       <span class="truncate">{s.task.title}</span>
+      {#if s.task.kind === 'meeting' && s.task.repeat}<i class="ph ph-arrows-clockwise text-sm shrink-0 opacity-70 ml-auto"></i>{/if}
     </div>
     <div class="opacity-70 tabular-nums truncate" data-testid="calendar-block-time">
       {formatTime(s.startedAt)} – {running ? 'now' : formatTime(s.endedAt)}

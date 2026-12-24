@@ -3,10 +3,11 @@
   import type { Priority, Task, TimeEntry } from '../../shared/types'
   import { api } from '../api'
   import { app, meetingStatus } from '../state.svelte'
-  import { formatClock, formatDay, formatTime } from '../format'
+  import { formatClock, formatDay, formatTime, toDateInput } from '../format'
   import EntryRow from './EntryRow.svelte'
   import EntryForm from './EntryForm.svelte'
   import TaskSchedule from './TaskSchedule.svelte'
+  import MeetingRepeat from './MeetingRepeat.svelte'
   import TaskAttachments from './TaskAttachments.svelte'
   import TaskChecklist from './TaskChecklist.svelte'
   import WindowControls from './WindowControls.svelte'
@@ -212,6 +213,17 @@
         {/if}
       </div>
 
+      <MeetingRepeat
+        repeat={task.repeat}
+        until={task.repeatUntil}
+        min={toDateInput(meeting.startedAt)}
+        prefix="detail"
+        onchange={(repeat, until) => app.repeatMeeting(task.id, repeat, until)}
+      />
+      {#if task.repeat}
+        <p class="text-xs opacity-50 -mt-1" data-testid="detail-repeat-hint">Changes to the repeat, title and project apply to this and later meetings.</p>
+      {/if}
+
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border border-base-content/10 rounded-lg px-3 py-2 text-[13px]" data-testid="detail-meeting">
         {#if status === 'review'}
           <button class="btn btn-ghost btn-xs" data-testid="meeting-happened" onclick={() => app.updateTask(task.id, { done: true })}>
@@ -296,7 +308,12 @@
     <div class="mt-auto pt-4 flex items-center gap-2">
       {#if confirmingDelete}
         <span class="text-[13px] opacity-70">{status ? 'Delete this meeting?' : 'Delete this task and its time?'}</span>
-        <button class="btn btn-ghost btn-xs text-error ml-auto" data-testid="task-delete-confirm" onclick={() => app.deleteTask(task.id)}>Delete</button>
+        <button class="btn btn-ghost btn-xs text-error ml-auto" data-testid="task-delete-confirm" onclick={() => app.deleteTask(task.id)}>
+          {task.kind === 'meeting' && task.repeat ? 'This one' : 'Delete'}
+        </button>
+        {#if task.kind === 'meeting' && task.repeat}
+          <button class="btn btn-ghost btn-xs text-error" data-testid="task-delete-following" onclick={() => app.deleteTask(task.id, true)}>This and later</button>
+        {/if}
         <button class="btn btn-ghost btn-xs" onclick={() => (confirmingDelete = false)}>Cancel</button>
       {:else}
         <button class="btn btn-ghost btn-xs text-error opacity-70" data-testid="task-delete" onclick={() => (confirmingDelete = true)}>

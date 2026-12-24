@@ -90,7 +90,7 @@
     {/if}
     {#if task.meeting}
       <span class="flex items-center gap-1 text-xs shrink-0 tabular-nums opacity-60" data-testid="task-date">
-        <i class="ph ph-clock text-sm"></i>{task.dueDate ? formatDueDate(task.dueDate, app.now) : ''} {formatTime(task.meeting.startedAt)}
+        <i class={['ph text-sm', task.repeat ? 'ph-arrows-clockwise' : 'ph-clock']} data-testid={task.repeat ? 'task-repeat' : undefined}></i>{task.dueDate ? formatDueDate(task.dueDate, app.now) : ''} {formatTime(task.meeting.startedAt)}
       </span>
     {:else if dateText}
       <button

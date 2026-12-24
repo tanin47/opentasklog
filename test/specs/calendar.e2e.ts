@@ -1,5 +1,5 @@
 import { $, $$, browser, expect } from '@wdio/globals'
-import { addProject, addTask, byTestId, openDialog, openTask, resetApp, setInput, taskRow } from '../pageobjects/app.ts'
+import { addProject, addTask, byTestId, openDialog, openTask, resetApp, setInput, tab, taskRow } from '../pageobjects/app.ts'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -18,11 +18,12 @@ const weeksFromNow = (date: string) => {
 
 async function showWeekOf(date: string) {
     const weeks = weeksFromNow(date)
+    await byTestId('calendar-today').click()
     for (let i = 0; i < Math.abs(weeks); i++) await byTestId(weeks > 0 ? 'calendar-next' : 'calendar-prev').click()
     await expect($(`[data-testid="calendar-day"][data-date="${date}"]`)).toBeExisting()
 }
 
-async function addMeeting(title: string, date: string, start: string, end: string, project = '') {
+async function addMeeting(title: string, date: string, start: string, end: string, project = '', repeat = '', until = '') {
     await byTestId('nav-calendar').click()
     await openDialog('new-meeting', 'meeting-dialog')
     await byTestId('meeting-title').setValue(title)
@@ -30,12 +31,22 @@ async function addMeeting(title: string, date: string, start: string, end: strin
     await setInput('meeting-date', date)
     await setInput('meeting-start', start)
     await setInput('meeting-end', end)
+    if (repeat) await byTestId('meeting-repeat').selectByVisibleText(repeat)
+    if (until) await setInput('meeting-repeat-until', until)
     await byTestId('meeting-save').click()
     await expect(byTestId('meeting-dialog')).not.toBeDisplayed()
     await expect(byTestId('detail-title')).toHaveValue(title)
 }
 
 const block = (title: string) => $(`[data-testid="calendar-block"][data-title="${title}"]`)
+const blockOn = (date: string, title: string) =>
+    $(`[data-testid="calendar-day"][data-date="${date}"] [data-testid="calendar-block"][data-title="${title}"]`)
+
+async function openBlock(date: string, title: string) {
+    await showWeekOf(date)
+    await blockOn(date, title).click()
+    await expect(byTestId('detail-title')).toHaveValue(title)
+}
 
 async function invoiceTask(title: string) {
     await byTestId('nav-invoices').click()
@@ -51,6 +62,100 @@ const itemQuantity = () => $$('[data-testid="invoice-item"]')[0].$('[data-testid
 
 describe('Calendar', () => {
     beforeEach(resetApp)
+
+    it('repeats a meeting every week and lists only the next one', async () => {
+        await addProject('Globex')
+        await addMeeting('Standup', day(1), '10:00', '10:30', 'Globex', 'Weekly')
+        await expect(byTestId('detail-repeat')).toHaveValue('weekly')
+
+        await showWeekOf(day(1))
+        await expect(blockOn(day(1), 'Standup')).toHaveAttribute('data-repeat', 'weekly')
+        await showWeekOf(day(8))
+        await expect(blockOn(day(8), 'Standup')).toHaveAttribute('data-status', 'upcoming')
+        await expect(blockOn(day(8), 'Standup').$('[data-testid="calendar-block-time"]')).toHaveText(expect.stringMatching(/^10:00\s?AM – 10:30\s?AM$/))
+
+        await $('[data-testid="nav-project-Globex"]').click()
+        await expect($$('[data-testid="task-row"][data-task-title="Standup"]')).toBeElementsArrayOfSize(1)
+        await expect(taskRow('Standup').$('[data-testid="task-repeat"]')).toBeExisting()
+    })
+
+    it('keeps adding meetings as the calendar moves ahead', async () => {
+        await addMeeting('Retro', day(1), '15:00', '16:00', '', 'Weekly')
+        await expect(byTestId('nav-inbox')).toHaveText(expect.stringMatching(/Inbox\s*1$/))
+        await showWeekOf(day(1 + 7 * 12))
+        await expect(blockOn(day(1 + 7 * 12), 'Retro')).toBeExisting()
+    })
+
+    it('stops repeating on the end date', async () => {
+        await addMeeting('Sprint sync', day(1), '09:00', '09:30', '', 'Daily', day(3))
+        await showWeekOf(day(3))
+        await expect(blockOn(day(3), 'Sprint sync')).toBeExisting()
+        await showWeekOf(day(4))
+        await expect(blockOn(day(4), 'Sprint sync')).not.toBeExisting()
+    })
+
+    it('renames this and later meetings but not earlier ones', async () => {
+        await addMeeting('Standup', day(1), '10:00', '10:30', '', 'Weekly')
+        await openBlock(day(8), 'Standup')
+        await byTestId('detail-title').setValue('Daily standup')
+        await browser.keys('Enter')
+
+        await showWeekOf(day(15))
+        await expect(blockOn(day(15), 'Daily standup')).toBeExisting()
+        await showWeekOf(day(1))
+        await expect(blockOn(day(1), 'Standup')).toBeExisting()
+    })
+
+    it('stops repeating from a meeting onward', async () => {
+        await addMeeting('Standup', day(1), '10:00', '10:30', '', 'Weekly')
+        await openBlock(day(8), 'Standup')
+        await byTestId('detail-repeat').selectByVisibleText('Never')
+        await expect(byTestId('detail-repeat')).toHaveValue('')
+
+        await showWeekOf(day(15))
+        await expect(blockOn(day(15), 'Standup')).not.toBeExisting()
+        await showWeekOf(day(8))
+        await expect(blockOn(day(8), 'Standup')).not.toHaveAttribute('data-repeat')
+        await showWeekOf(day(1))
+        await expect(blockOn(day(1), 'Standup')).toHaveAttribute('data-repeat', 'weekly')
+    })
+
+    it('changes how often a meeting repeats from a meeting onward', async () => {
+        await addMeeting('Standup', day(1), '10:00', '10:30', '', 'Weekly')
+        await openBlock(day(8), 'Standup')
+        await byTestId('detail-repeat-interval').setValue('2')
+        await browser.keys('Tab')
+        await expect(byTestId('detail-repeat-interval')).toHaveValue('2')
+
+        await showWeekOf(day(15))
+        await expect(blockOn(day(15), 'Standup')).not.toBeExisting()
+        await showWeekOf(day(22))
+        await expect(blockOn(day(22), 'Standup')).toBeExisting()
+    })
+
+    it('deletes one meeting or this and later ones', async () => {
+        await addMeeting('Standup', day(1), '10:00', '10:30', '', 'Weekly')
+        await openBlock(day(8), 'Standup')
+        await byTestId('task-delete').click()
+        await byTestId('task-delete-confirm').click()
+        await expect(blockOn(day(8), 'Standup')).not.toBeExisting()
+        await showWeekOf(day(15))
+        await expect(blockOn(day(15), 'Standup')).toBeExisting()
+
+        await openBlock(day(15), 'Standup')
+        await byTestId('task-delete').click()
+        await byTestId('task-delete-following').click()
+        await expect(blockOn(day(15), 'Standup')).not.toBeExisting()
+        await showWeekOf(day(22))
+        await expect(blockOn(day(22), 'Standup')).not.toBeExisting()
+        await showWeekOf(day(1))
+        await expect(blockOn(day(1), 'Standup')).toBeExisting()
+    })
+
+    it('names its tab', async () => {
+        await byTestId('nav-calendar').click()
+        await expect(tab('Calendar')).toHaveAttribute('data-active', 'true')
+    })
 
     it('adds a meeting that shows on the calendar and in the task list', async () => {
         await addProject('Globex')
